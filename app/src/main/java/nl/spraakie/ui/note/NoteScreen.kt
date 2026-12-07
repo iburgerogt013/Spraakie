@@ -50,6 +50,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -121,7 +122,8 @@ fun NoteScreen(
     Scaffold(
         topBar = {
             SpraakieTopBar(
-                title = "Notitie",
+                // The note's own title is shown large right below; leave room for the actions.
+                title = "",
                 showVersion = false,
                 onLocalClick = onLocalClick,
                 navigationIcon = {
@@ -379,6 +381,11 @@ private fun SummarizeCard(
                         enabled = available && !state.generating,
                         label = { Text(style.label) },
                         leadingIcon = { Icon(style.icon(), null, Modifier.size(18.dp)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
                     )
                 }
             }

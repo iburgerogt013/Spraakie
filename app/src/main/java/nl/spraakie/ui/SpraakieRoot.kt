@@ -4,6 +4,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -84,7 +85,9 @@ fun SpraakieRoot(container: AppContainer) {
             startDestination = Tab.Record.route,
             modifier = Modifier
                 .padding(bottom = padding.calculateBottomPadding())
-                .consumeWindowInsets(padding),
+                // Consume only what we applied: the top (status bar) inset must stay
+                // available so each screen's top bar can pad itself below it.
+                .consumeWindowInsets(PaddingValues(bottom = padding.calculateBottomPadding())),
             enterTransition = { fadeIn() },
             exitTransition = { fadeOut() },
         ) {
