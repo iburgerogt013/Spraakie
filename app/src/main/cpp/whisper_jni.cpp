@@ -1,0 +1,197 @@
+// JNI bridge for whisper.cpp: on-device speech-to-text.
+
+#include "jni_common.h"
+#include "whisper.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <vector>
+
+namespace {
+
+struct WhisperHandle {
+    whisper_context * ctx = nullptr;
+    std::atomic<bool> abort{false};
+};
+
+struct CallbackData {
+    JNIEnv * env = nullptr;
+    jobject callback = nullptr;
+    jmethodID on_progress = nullptr;
+    jmethodID on_segment = nullptr;
+    WhisperHandle * handle = nullptr;
+    bool java_failed = false;
+};
+
+// Reads raw 16-bit little-endian mono PCM at 16 kHz and converts to float [-1, 1].
+bool read_pcm16(const std::string & path, std::vector<float> & out) {
+    FILE * f = fopen(path.c_str(), "rb");
+    if (!f) {
+        return false;
+    }
+    std::vector<int16_t> buf(16000);
+    size_t n;
+    while ((n = fread(buf.data(), sizeof(int16_t), buf.size(), f)) > 0) {
+        for (size_t i = 0; i < n; ++i) {
+            out.push_back((float) buf[i] / 32768.0f);
+        }
+    }
+    fclose(f);
+    return true;
+}
+
+void on_new_segment(whisper_context * ctx, whisper_state * /*state*/, int n_new, void * user_data) {
+    auto * cb = static_cast<CallbackData *>(user_data);
+    if (cb->java_failed) return;
+    const int n_segments = whisper_full_n_segments(ctx);
+    for (int i = std::max(0, n_segments - n_new); i < n_segments; ++i) {
+        const char * text = whisper_full_get_segment_text(ctx, i);
+        const int64_t t0 = whisper_full_get_segment_t0(ctx, i) * 10; // centiseconds -> ms
+        const int64_t t1 = whisper_full_get_segment_t1(ctx, i) * 10;
+        jbyteArray bytes = spraakie::to_bytes(cb->env, text ? text : "");
+        cb->env->CallVoidMethod(cb->callback, cb->on_segment, bytes, (jlong) t0, (jlong) t1);
+        cb->env->DeleteLocalRef(bytes);
+        if (cb->env->ExceptionCheck()) {
+            cb->env->ExceptionDescribe();
+            cb->env->ExceptionClear();
+            cb->java_failed = true;
+            cb->handle->abort = true;
+            return;
+        }
+    }
+}
+
+void on_progress(whisper_context * /*ctx*/, whisper_state * /*state*/, int progress, void * user_data) {
+    auto * cb = static_cast<CallbackData *>(user_data);
+    if (cb->java_failed) return;
+    cb->env->CallVoidMethod(cb->callback, cb->on_progress, (jint) progress);
+    if (cb->env->ExceptionCheck()) {
+        cb->env->ExceptionDescribe();
+        cb->env->ExceptionClear();
+        cb->java_failed = true;
+        cb->handle->abort = true;
+    }
+}
+
+bool on_encoder_begin(whisper_context * /*ctx*/, whisper_state * /*state*/, void * user_data) {
+    auto * handle = static_cast<WhisperHandle *>(user_data);
+    return !handle->abort.load();
+}
+
+// Called from compute threads: must not touch JNI.
+bool should_abort(void * user_data) {
+    auto * handle = static_cast<WhisperHandle *>(user_data);
+    return handle->abort.load();
+}
+
+} // namespace
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_nl_spraakie_engine_WhisperNative_nativeLoad(JNIEnv * env, jobject /*thiz*/, jstring model_path) {
+    const std::string path = spraakie::to_utf8(env, model_path);
+    whisper_context_params cparams = whisper_context_default_params();
+    cparams.use_gpu = false;
+    cparams.flash_attn = true;
+
+    whisper_context * ctx = whisper_init_from_file_with_params(path.c_str(), cparams);
+    if (ctx == nullptr) {
+        LOGE("whisper: failed to load model %s", path.c_str());
+        return 0;
+    }
+    auto * handle = new WhisperHandle();
+    handle->ctx = ctx;
+    return reinterpret_cast<jlong>(handle);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_nl_spraakie_engine_WhisperNative_nativeFree(JNIEnv * /*env*/, jobject /*thiz*/, jlong ptr) {
+    auto * handle = reinterpret_cast<WhisperHandle *>(ptr);
+    if (handle == nullptr) return;
+    whisper_free(handle->ctx);
+    delete handle;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_nl_spraakie_engine_WhisperNative_nativeAbort(JNIEnv * /*env*/, jobject /*thiz*/, jlong ptr) {
+    auto * handle = reinterpret_cast<WhisperHandle *>(ptr);
+    if (handle != nullptr) {
+        handle->abort = true;
+    }
+}
+
+// Returns 0 on success, 1 when aborted, negative on error.
+extern "C" JNIEXPORT jint JNICALL
+Java_nl_spraakie_engine_WhisperNative_nativeTranscribe(
+        JNIEnv * env, jobject /*thiz*/,
+        jlong ptr, jstring pcm_path, jstring language, jint n_threads, jboolean beam_search,
+        jobject callback) {
+    auto * handle = reinterpret_cast<WhisperHandle *>(ptr);
+    if (handle == nullptr || handle->ctx == nullptr) {
+        return -1;
+    }
+    handle->abort = false;
+
+    std::vector<float> samples;
+    if (!read_pcm16(spraakie::to_utf8(env, pcm_path), samples)) {
+        LOGE("whisper: cannot read audio");
+        return -2;
+    }
+    if (samples.size() < 16000 / 4) {
+        // Less than 250 ms of audio: nothing meaningful to transcribe.
+        return 0;
+    }
+
+    const std::string lang = spraakie::to_utf8(env, language);
+
+    jclass cb_class = env->GetObjectClass(callback);
+    CallbackData cb;
+    cb.env = env;
+    cb.callback = callback;
+    cb.on_progress = env->GetMethodID(cb_class, "onProgress", "(I)V");
+    cb.on_segment = env->GetMethodID(cb_class, "onSegment", "([BJJ)V");
+    cb.handle = handle;
+    env->DeleteLocalRef(cb_class);
+    if (cb.on_progress == nullptr || cb.on_segment == nullptr) {
+        return -3;
+    }
+
+    whisper_full_params params = whisper_full_default_params(
+            beam_search ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
+    params.n_threads = std::max(1, (int) n_threads);
+    params.language = lang.empty() ? "auto" : lang.c_str();
+    params.detect_language = false;
+    params.translate = false;
+    params.print_progress = false;
+    params.print_realtime = false;
+    params.print_special = false;
+    params.print_timestamps = false;
+    params.no_timestamps = false;
+    params.suppress_blank = true;
+    if (beam_search) {
+        params.beam_search.beam_size = 5;
+    }
+    params.new_segment_callback = on_new_segment;
+    params.new_segment_callback_user_data = &cb;
+    params.progress_callback = on_progress;
+    params.progress_callback_user_data = &cb;
+    params.encoder_begin_callback = on_encoder_begin;
+    params.encoder_begin_callback_user_data = handle;
+    params.abort_callback = should_abort;
+    params.abort_callback_user_data = handle;
+
+    const int rc = whisper_full(handle->ctx, params, samples.data(), (int) samples.size());
+    if (handle->abort.load()) {
+        return cb.java_failed ? -4 : 1;
+    }
+    if (rc != 0) {
+        LOGE("whisper_full failed: %d", rc);
+        return -5;
+    }
+    return 0;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_nl_spraakie_engine_WhisperNative_nativeSystemInfo(JNIEnv * env, jobject /*thiz*/) {
+    return env->NewStringUTF(whisper_print_system_info());
+}

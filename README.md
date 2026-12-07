@@ -1,2 +1,116 @@
 # Spraakie
-Een spraak naar tekst app die gebruik maakt van locale AI
+
+Een Android-app die spraak omzet naar tekst en die tekst samenvat, **volledig lokaal op je telefoon**.
+Geen cloud, geen account, geen tracking: je stem en je tekst verlaten je toestel nooit.
+
+## Wat kan het?
+
+- **Opnemen en transcriberen** met [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (OpenAI Whisper), met live voortgang en tussentekst.
+- **Audiobestanden transcriberen**, bijvoorbeeld spraakmemo's (m4a, mp3, ogg, wav, …).
+- **Samenvatten met een lokaal taalmodel** via [llama.cpp](https://github.com/ggml-org/llama.cpp), in zeven stijlen:
+  - Kort: de kern in 2–3 zinnen
+  - Kernpunten: de belangrijkste punten als lijst
+  - Actiepunten: taken, afspraken en deadlines als checklist
+  - Notulen: onderwerpen, besluiten en acties
+  - Eenvoudige taal: uitgelegd op B1-niveau
+  - Uitgebreid: per onderwerp, met details
+  - Eigen opdracht: je schrijft zelf wat er moet gebeuren
+- **Basismethode zonder AI-model**: kiest direct de belangrijkste zinnen (voor Kort, Kernpunten, Actiepunten en Notulen).
+- Lange opnames worden automatisch in delen samengevat en daarna samengevoegd.
+- Notities met zoeken, bewerken, kopiëren en delen.
+
+## Duidelijk lokaal
+
+- Elk scherm toont rechtsboven een groen **"100% lokaal"**-label. Tik erop voor uitleg: welke modellen er
+  draaien, en een live netwerkstatus ("Netwerk: offline" of "verbonden, niet gebruikt").
+- Het opnamescherm toont steeds **"Verwerking op dit toestel"**, met het model, de taal en het aantal rekenkernen.
+- Tijdens het samenvatten staat er "Wordt lokaal gegenereerd…" en daarna de snelheid in tokens per seconde.
+- Internet wordt alleen gebruikt als je zelf op **Downloaden** tikt bij een model. Downloads worden
+  gecontroleerd met SHA-256 en kunnen na een onderbreking verder gaan.
+- Android-back-ups en apparaatoverdracht staan uit (`allowBackup=false`, `data_extraction_rules.xml`),
+  dus ook notities gaan niet naar Google Drive.
+
+## Versie
+
+De versie staat in `app/build.gradle.kts` (`versionName` en `versionCode`). In de app zie je hem:
+
+- als chip naast de titel bovenaan (bijvoorbeeld `v0.1.0`);
+- onderaan het privacypaneel;
+- op het tabblad **Over**, samen met de versies van whisper.cpp en llama.cpp.
+
+## Modellen
+
+Modellen worden eenmalig binnen de app gedownload van Hugging Face. Je kunt ook zelf een model importeren:
+een `.bin` voor Whisper of een `.gguf` voor llama.cpp.
+
+| Soort | Model | Grootte | Opmerking |
+| --- | --- | --- | --- |
+| Spraak | Whisper Tiny (q5_1) | 32 MB | razendsnel |
+| Spraak | Whisper Base (q5_1) | 60 MB | snel |
+| Spraak | **Whisper Small (q5_1)** | 190 MB | aanbevolen voor Nederlands |
+| Spraak | Whisper Large v3 Turbo (q5_0) | 574 MB | beste kwaliteit |
+| Samenvatten | **Gemma 3 1B (Q4_K_M)** | 806 MB | aanbevolen |
+| Samenvatten | Qwen 3.5 2B (Q4_K_M) | 1,3 GB | volgt instructies goed |
+| Samenvatten | Llama 3.2 3B (Q4_K_M) | 2,0 GB | 4 GB+ werkgeheugen |
+| Samenvatten | Gemma 3 4B (Q4_K_M) | 2,5 GB | beste kwaliteit, 6 GB+ |
+
+Kleine taalmodellen kunnen fouten maken. De app laat dat ook zien.
+
+## Bouwen
+
+Benodigd:
+
+- Android Studio (recente versie) of de Android SDK command-line tools
+- JDK 17 of nieuwer
+- Android SDK Platform 37.1, NDK `30.0.16248370` en CMake `3.31.6` (Android Studio installeert ze automatisch)
+- `git` op je PATH: CMake haalt bij de eerste build llama.cpp (`v1.1.1`) en whisper.cpp (`v1.9.6`) op
+
+```bash
+./gradlew assembleDebug
+```
+
+De eerste build compileert de native AI-code en duurt daardoor 10–20 minuten. Wil je het sneller,
+bouw dan alleen voor telefoons (arm64):
+
+```bash
+./gradlew assembleDebug -Pspraakie.abis=arm64-v8a
+```
+
+De APK komt in `app/build/outputs/apk/`. Standaard wordt gebouwd voor `arm64-v8a` (telefoons) en `x86_64` (emulator).
+De release-build is voorlopig ondertekend met de debug-sleutel. Vervang die door een eigen sleutel voordat je publiceert.
+
+## Testen
+
+```bash
+./gradlew testDebugUnitTest -Pspraakie.abis=arm64-v8a
+```
+
+Dit draait de unit tests (tekstsplitsing, basissamenvatter, Markdown, resampler, catalogus) en maakt
+screenshots van de schermen in `app/build/screenshots/` (Robolectric, met voorbeelddata).
+
+## Projectstructuur
+
+```
+app/src/main/cpp/            JNI-brug naar whisper.cpp en llama.cpp (gedeelde ggml-runtime)
+app/src/main/java/nl/spraakie/
+  engine/                    WhisperEngine, LlamaEngine, native laden
+  audio/                     AudioRecorder (16 kHz PCM) en AudioDecoder (bestanden → PCM)
+  model/                     Modelcatalogus en ModelManager (download, controle, import)
+  summary/                   Stijlen, prompts, opdelen van lange teksten, basissamenvatter
+  data/                      Notities (JSON in app-opslag) en instellingen (DataStore)
+  ui/                        Compose-schermen: opnemen, notitie, notities, modellen, over
+```
+
+De native code draait op de CPU. Er worden meerdere CPU-varianten van ggml meegeleverd (armv8.0 tot armv9.2),
+en de app kiest bij het starten de snelste die je telefoon ondersteunt.
+
+## Bekende beperkingen
+
+- Opnemen werkt zolang de app open is (het scherm blijft aan). Opnemen op de achtergrond komt later.
+- Downloads lopen binnen de app. Wordt de app afgesloten, dan gaat de download de volgende keer verder.
+- De interface is in het Nederlands.
+
+## Licenties
+
+Spraakie gebruikt whisper.cpp en llama.cpp (MIT). De modellen hebben hun eigen licenties. Die staan in de app bij
+elk model: Whisper heeft MIT, Qwen Apache 2.0, Gemma de Gemma-gebruiksvoorwaarden en Llama de Llama 3.2 Community License.

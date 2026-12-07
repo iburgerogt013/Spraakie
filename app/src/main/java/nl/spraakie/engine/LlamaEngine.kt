@@ -1,0 +1,89 @@
+package nl.spraakie.engine
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+
+sealed interface GenerationResult {
+    data class Success(val text: String, val tokens: Int, val tokensPerSecond: Double) : GenerationResult
+    data class Cancelled(val partialText: String) : GenerationResult
+    data object PromptTooLong : GenerationResult
+    data class Failed(val message: String) : GenerationResult
+}
+
+/** On-device text generation with llama.cpp. One model is kept in memory at a time. */
+class LlamaEngine(private val context: Context) {
+    private val mutex = Mutex()
+    private var handle = 0L
+    private var loadedKey: String? = null
+
+    /** Runs [block] with the model loaded. Returns null if the model could not be loaded. */
+    suspend fun <T> withModel(model: File, contextSize: Int, threads: Int, block: suspend (Session) -> T): T? =
+        mutex.withLock {
+            NativeRuntime.ensureLoaded(context)
+            val h = withContext(Dispatchers.IO) { ensureModel(model, contextSize, threads) } ?: return@withLock null
+            block(Session(h))
+        }
+
+    suspend fun release() = mutex.withLock {
+        if (handle != 0L) LlamaNative.nativeFree(handle)
+        handle = 0L
+        loadedKey = null
+    }
+
+    private fun ensureModel(model: File, contextSize: Int, threads: Int): Long? {
+        val key = "${model.absolutePath}|$contextSize|$threads"
+        if (handle != 0L && loadedKey == key) return handle
+        if (handle != 0L) {
+            LlamaNative.nativeFree(handle)
+            handle = 0L
+            loadedKey = null
+        }
+        val h = LlamaNative.nativeLoad(model.absolutePath, contextSize, threads)
+        if (h == 0L) return null
+        handle = h
+        loadedKey = key
+        return h
+    }
+
+    class Session internal constructor(private val handle: Long) {
+        val contextSize: Int get() = LlamaNative.nativeContextSize(handle)
+        val description: String get() = LlamaNative.nativeDescription(handle)
+
+        fun countTokens(text: String): Int = LlamaNative.nativeCountTokens(handle, text)
+
+        suspend fun generate(
+            system: String,
+            user: String,
+            template: String,
+            assistantPrefix: String,
+            maxTokens: Int,
+            temperature: Float,
+            onText: (String) -> Unit,
+        ): GenerationResult {
+            val out = StringBuilder()
+            var tokens = 0
+            val start = System.nanoTime()
+            val callback = object : LlamaNative.TokenCallback {
+                override fun onToken(bytes: ByteArray) {
+                    tokens++
+                    out.append(String(bytes, Charsets.UTF_8))
+                    onText(out.toString())
+                }
+            }
+            val rc = runAbortable(abort = { LlamaNative.nativeAbort(handle) }) {
+                LlamaNative.nativeGenerate(handle, system, user, template, assistantPrefix, maxTokens, temperature, callback)
+            }
+            val seconds = (System.nanoTime() - start) / 1e9
+            return when {
+                rc == 0 -> GenerationResult.Success(out.toString(), tokens, if (seconds > 0) tokens / seconds else 0.0)
+                rc == 1 -> GenerationResult.Cancelled(out.toString())
+                rc == 3 -> GenerationResult.PromptTooLong
+                else -> GenerationResult.Failed("Samenvatten mislukt (code $rc).")
+            }
+        }
+    }
+}
