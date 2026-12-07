@@ -53,7 +53,7 @@ fun LocalBadge(onClick: () -> Unit, modifier: Modifier = Modifier) {
             modifier = Modifier.padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
         ) {
             Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
-            Text("100% lokaal", style = MaterialTheme.typography.labelLarge)
+            Text("100% lokaal", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
             Box(
                 Modifier
                     .size(6.dp)

@@ -122,7 +122,8 @@ fun NoteScreen(
     Scaffold(
         topBar = {
             SpraakieTopBar(
-                title = "Notitie",
+                // The note's own title is shown large right below; leave room for the actions.
+                title = "",
                 showVersion = false,
                 onLocalClick = onLocalClick,
                 navigationIcon = {
