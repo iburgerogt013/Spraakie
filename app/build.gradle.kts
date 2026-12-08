@@ -8,6 +8,13 @@ plugins {
 val targetAbis: List<String> = (findProperty("spraakie.abis") as String? ?: "arm64-v8a,x86_64")
     .split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
+// Release signing. Values come from Gradle properties (e.g. ~/.gradle/gradle.properties)
+// or environment variables, never from the repository. Without them, release builds
+// fall back to the debug key so anyone can still build and install a test version.
+fun secret(name: String): String? =
+    (findProperty(name) as String?) ?: System.getenv(name.uppercase().replace('.', '_'))
+val releaseStoreFile = secret("spraakie.storeFile")?.let { file(it) }
+
 android {
     namespace = "nl.spraakie"
     compileSdk {
@@ -20,8 +27,8 @@ android {
         minSdk = 28
         targetSdk = 36
         // Bump both when releasing. versionName is shown in the app.
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -59,14 +66,28 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            if (releaseStoreFile != null) {
+                storeFile = releaseStoreFile
+                storePassword = secret("spraakie.storePassword")
+                keyAlias = secret("spraakie.keyAlias") ?: "spraakie"
+                keyPassword = secret("spraakie.keyPassword") ?: storePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signed with the debug key so a release build can be installed for testing.
-            // Replace with your own signing config before publishing.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (releaseStoreFile != null) {
+                signingConfigs.getByName("release")
+            } else {
+                logger.warn("spraakie.storeFile not set: signing the release build with the debug key.")
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

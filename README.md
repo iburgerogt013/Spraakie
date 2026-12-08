@@ -3,6 +3,18 @@
 Een Android-app die spraak omzet naar tekst en die tekst samenvat, **volledig lokaal op je telefoon**.
 Geen cloud, geen account, geen tracking: je stem en je tekst verlaten je toestel nooit.
 
+**Huidige versie: 1.0.0.** Download de APK bij de [releases](https://github.com/iburgerogt013/Spraakie/releases).
+Zie [CHANGELOG.md](CHANGELOG.md) voor wat er per versie veranderd is.
+
+## Installeren
+
+1. Download `Spraakie-1.0.0.apk` van de releasepagina op je Android-telefoon (Android 9 of nieuwer).
+2. Open het bestand en sta installeren uit deze bron toe.
+3. Open Spraakie, ga naar **Modellen** en download eenmalig een spraakmodel (en eventueel een taalmodel om samen te vatten).
+
+Had je een testversie (0.1.0) geïnstalleerd? Die is met een andere sleutel ondertekend. Verwijder hem eerst;
+let op: daarmee verdwijnen ook de notities en modellen van die versie.
+
 ## Wat kan het?
 
 - **Opnemen en transcriberen** met [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (OpenAI Whisper), met live voortgang en tussentekst.
@@ -34,7 +46,7 @@ Geen cloud, geen account, geen tracking: je stem en je tekst verlaten je toestel
 
 De versie staat in `app/build.gradle.kts` (`versionName` en `versionCode`). In de app zie je hem:
 
-- als chip naast de titel bovenaan (bijvoorbeeld `v0.1.0`);
+- als chip naast de titel bovenaan (bijvoorbeeld `v1.0.0`);
 - onderaan het privacypaneel;
 - op het tabblad **Over**, samen met de versies van whisper.cpp en llama.cpp.
 
@@ -77,7 +89,29 @@ bouw dan alleen voor telefoons (arm64):
 ```
 
 De APK komt in `app/build/outputs/apk/`. Standaard wordt gebouwd voor `arm64-v8a` (telefoons) en `x86_64` (emulator).
-De release-build is voorlopig ondertekend met de debug-sleutel. Vervang die door een eigen sleutel voordat je publiceert.
+
+### Release bouwen en ondertekenen
+
+Een release wordt ondertekend met de releasesleutel. Die staat **nooit** in de repository; geef de gegevens mee
+via `~/.gradle/gradle.properties` of omgevingsvariabelen:
+
+```properties
+spraakie.storeFile=/pad/naar/spraakie-release.jks
+spraakie.storePassword=...
+spraakie.keyAlias=spraakie
+spraakie.keyPassword=...
+```
+
+(Of als omgevingsvariabelen: `SPRAAKIE_STOREFILE`, `SPRAAKIE_STOREPASSWORD`, `SPRAAKIE_KEYALIAS`, `SPRAAKIE_KEYPASSWORD`.)
+
+```bash
+./gradlew assembleRelease bundleRelease
+```
+
+Dit levert de APK (`app/build/outputs/apk/release/`) en de bundel voor Google Play (`app/build/outputs/bundle/release/`).
+Zonder releasesleutel wordt de release-build met de debug-sleutel ondertekend, zodat je hem toch kunt testen.
+
+Bij een nieuwe versie: verhoog `versionCode` en `versionName` in `app/build.gradle.kts` en vul `CHANGELOG.md` aan.
 
 ## Testen
 
