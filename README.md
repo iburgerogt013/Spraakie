@@ -3,12 +3,12 @@
 Een Android-app die spraak omzet naar tekst en die tekst samenvat, **volledig lokaal op je telefoon**.
 Geen cloud, geen account, geen tracking: je stem en je tekst verlaten je toestel nooit.
 
-**Huidige versie: 1.0.0.** Download de APK bij de [releases](https://github.com/iburgerogt013/Spraakie/releases).
+**Huidige versie: 1.0.1.** Download de APK bij de [releases](https://github.com/iburgerogt013/Spraakie/releases).
 Zie [CHANGELOG.md](CHANGELOG.md) voor wat er per versie veranderd is.
 
 ## Installeren
 
-1. Download `Spraakie-1.0.0.apk` van de releasepagina op je Android-telefoon (Android 9 of nieuwer).
+1. Download `Spraakie-1.0.1.apk` van de releasepagina op je Android-telefoon (Android 9 of nieuwer).
 2. Open het bestand en sta installeren uit deze bron toe.
 3. Open Spraakie, ga naar **Modellen** en download eenmalig een spraakmodel (en eventueel een taalmodel om samen te vatten).
 

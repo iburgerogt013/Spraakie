@@ -27,8 +27,8 @@ android {
         minSdk = 28
         targetSdk = 36
         // Bump both when releasing. versionName is shown in the app.
-        versionCode = 2
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

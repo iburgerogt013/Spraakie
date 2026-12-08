@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 1.0.1 – 8 december 2026
+
+### Opgelost
+- Na het eerste gebruik (via **Model kiezen** naar Modellen) bleef het tabblad **Opnemen** hangen op Modellen,
+  waardoor je pas na het herstarten van de app kon opnemen. Opnemen werkt nu meteen na het downloaden van een model.
+
 ## 1.0.0 – 8 december 2026
 
 Eerste officiële release.
