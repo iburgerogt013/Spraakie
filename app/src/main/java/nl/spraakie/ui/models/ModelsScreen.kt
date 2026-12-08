@@ -77,7 +77,8 @@ fun ModelsScreen(container: AppContainer, onLocalClick: () -> Unit) {
     val settings by container.settings.settings.collectAsStateWithLifecycle(Settings())
     var toDelete by remember { mutableStateOf<ModelSpec?>(null) }
     var importKind by remember { mutableStateOf(ModelKind.SPEECH) }
-    val freeBytes = remember(states) { StatFs(context.filesDir.path).availableBytes }
+    // 0 means unknown (StatFs failed or is unavailable); then we don't block downloads.
+    val freeBytes = remember(states) { runCatching { StatFs(context.filesDir.path).availableBytes }.getOrDefault(0L) }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -194,10 +195,12 @@ private fun IntroCard(freeBytes: Long) {
                 style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Storage, null, Modifier.size(16.dp))
-                Spacer(Modifier.size(6.dp))
-                Text("Vrije opslag: ${Formatter.formatShortFileSize(context, freeBytes)}", style = MaterialTheme.typography.labelLarge)
+            if (freeBytes > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Storage, null, Modifier.size(16.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Vrije opslag: ${Formatter.formatShortFileSize(context, freeBytes)}", style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
     }
@@ -273,7 +276,7 @@ private fun ModelCard(
                         Text(state.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         Spacer(Modifier.height(6.dp))
                     }
-                    val enoughSpace = spec.sizeBytes < freeBytes
+                    val enoughSpace = freeBytes <= 0 || spec.sizeBytes < freeBytes
                     if (spec.url != null) {
                         FilledTonalButton(onClick = onDownload, enabled = enoughSpace) {
                             Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
