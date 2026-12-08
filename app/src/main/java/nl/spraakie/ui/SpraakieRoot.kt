@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -65,13 +66,7 @@ fun SpraakieRoot(container: AppContainer) {
                     Tab.entries.forEach { tab ->
                         NavigationBarItem(
                             selected = currentRoute == tab.route,
-                            onClick = {
-                                nav.navigate(tab.route) {
-                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
+                            onClick = { nav.navigateToTab(tab.route) },
                             icon = { Icon(tab.icon, contentDescription = null) },
                             label = { Text(tab.label) },
                         )
@@ -96,7 +91,7 @@ fun SpraakieRoot(container: AppContainer) {
                     container = container,
                     onLocalClick = onLocalClick,
                     onOpenNote = { id -> nav.navigate("note/$id") },
-                    onOpenModels = { nav.navigate(Tab.Models.route) { launchSingleTop = true } },
+                    onOpenModels = { nav.navigateToTab(Tab.Models.route) },
                 )
             }
             composable(Tab.Notes.route) {
@@ -115,7 +110,7 @@ fun SpraakieRoot(container: AppContainer) {
                     noteId = entry.arguments?.getString("id").orEmpty(),
                     onLocalClick = onLocalClick,
                     onBack = { nav.popBackStack() },
-                    onOpenModels = { nav.navigate(Tab.Models.route) { launchSingleTop = true } },
+                    onOpenModels = { nav.navigateToTab(Tab.Models.route) },
                 )
             }
         }
@@ -128,5 +123,18 @@ fun SpraakieRoot(container: AppContainer) {
                 ?.takeIf { container.models.isInstalled(it.id) }?.name,
             onDismiss = { showPrivacy = false },
         )
+    }
+}
+
+/**
+ * Switches to a bottom-navigation tab. Every jump to a tab must go through here: a tab pushed
+ * on top of another without popUpTo (as the "Model kiezen" button used to do) leaves a back
+ * stack from which the "Opnemen" tab can no longer be reached.
+ */
+private fun NavController.navigateToTab(route: String) {
+    navigate(route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
     }
 }
