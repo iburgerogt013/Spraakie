@@ -54,7 +54,7 @@ class NativeSmokeTest {
         }
         assertTrue(result is TranscriptionResult.Success)
         val text = (result as TranscriptionResult.Success).text
-        println("transcript (${Pcm.durationMs(pcm)} ms): $text")
+        println("transcript (${Pcm.durationMs(pcm!!)} ms): $text")
         assertTrue(text.contains("country", ignoreCase = true))
     }
 

@@ -53,13 +53,14 @@ fun speakerColor(index: Int): Color {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SpeakerChips(names: List<String>, onRename: (Int) -> Unit) {
+    val tap = nl.spraakie.ui.components.LocalDeviceWords.current.tap
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         names.forEachIndexed { i, name ->
             Surface(
                 onClick = { onRename(i) },
                 shape = CircleShape,
                 color = speakerColor(i).copy(alpha = 0.14f),
-                modifier = Modifier.semantics { contentDescription = "$name, tik om de naam te wijzigen" },
+                modifier = Modifier.semantics { contentDescription = "$name, ${tap} om de naam te wijzigen" },
             ) {
                 Row(
                     Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),

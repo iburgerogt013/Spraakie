@@ -54,6 +54,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import nl.spraakie.ui.components.capitalized
+import nl.spraakie.ui.components.LocalDeviceWords
 import nl.spraakie.AppContainer
 import nl.spraakie.platform.PickKind
 import nl.spraakie.platform.PickedFile
@@ -69,6 +71,7 @@ import nl.spraakie.ui.theme.LocalSpraakieColors
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModelsScreen(container: AppContainer, onLocalClick: () -> Unit) {
+    val words = LocalDeviceWords.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val states by container.models.states.collectAsStateWithLifecycle()
@@ -166,7 +169,7 @@ fun ModelsScreen(container: AppContainer, onLocalClick: () -> Unit) {
         AlertDialog(
             onDismissRequest = { toDelete = null },
             title = { Text("${spec.name} verwijderen?") },
-            text = { Text("Het model wordt van dit toestel verwijderd. Je kunt het later opnieuw downloaden.") },
+            text = { Text("Het model wordt van ${words.thisOne} verwijderd. Je kunt het later opnieuw downloaden.") },
             confirmButton = {
                 TextButton(onClick = {
                     toDelete = null
@@ -187,6 +190,7 @@ fun ModelsScreen(container: AppContainer, onLocalClick: () -> Unit) {
 
 @Composable
 private fun IntroCard(freeBytes: Long) {
+    val words = LocalDeviceWords.current
     val local = LocalSpraakieColors.current
     Card(
         colors = CardDefaults.cardColors(containerColor = local.localContainer, contentColor = local.onLocalContainer),
@@ -201,7 +205,7 @@ private fun IntroCard(freeBytes: Long) {
             Spacer(Modifier.height(6.dp))
             Text(
                 "Modellen komen van Hugging Face en worden met een SHA-256-controle geverifieerd. " +
-                    "Daarna draaien ze volledig op je telefoon; er gaat geen audio of tekst naar internet.",
+                    "Daarna draaien ze volledig op ${words.yours}; er gaat geen audio of tekst naar internet.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.height(10.dp))

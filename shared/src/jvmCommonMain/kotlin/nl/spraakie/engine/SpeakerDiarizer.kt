@@ -59,7 +59,7 @@ class SpeakerDiarizer(private val platform: Platform) {
         try {
             ensureLoaded()
         } catch (e: Throwable) {
-            return@withLock DiarizationResult.Failed("Sprekerherkenning is op dit toestel niet beschikbaar.")
+            return@withLock DiarizationResult.Failed("Sprekerherkenning is op dit apparaat niet beschikbaar.")
         }
         val totalSamples = pcm.length() / 2
         if (totalSamples < SAMPLE_RATE) return@withLock DiarizationResult.Success(emptyList(), 0)

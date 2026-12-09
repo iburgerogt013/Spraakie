@@ -121,21 +121,21 @@ abstract class BuildDesktopNative : DefaultTask() {
     }
 }
 
-val platformId = "$hostOs-$hostArch"
+val hostPlatformId = "$hostOs-$hostArch"
 val resourcesRoot = layout.buildDirectory.dir("compose-resources")
 val buildNative = tasks.register<BuildDesktopNative>("buildNative") {
     group = "build"
     description = "Builds whisper.cpp, llama.cpp and the JNI bridge for this computer."
-    val pkg = sherpaPackages[platformId] ?: error("No sherpa-onnx package for $platformId")
-    this.platformId.set(platformId)
+    val pkg = sherpaPackages[hostPlatformId] ?: error("No sherpa-onnx package for $hostPlatformId")
+    platformId.set(hostPlatformId)
     sherpaVersion.set(sherpaVersionValue)
     sherpaPackage.set(pkg.name)
     sherpaSha256.set(pkg.sha256)
     sourceDir.set(rootProject.layout.projectDirectory.dir("native"))
-    workDir.set(layout.buildDirectory.dir("native/$platformId"))
+    workDir.set(layout.buildDirectory.dir("native/$hostPlatformId"))
     cacheDir.set(File(gradle.gradleUserHomeDir, "caches/spraakie"))
     // Compose packs <root>/<os>-<arch>/ into the app; at runtime it is compose.application.resources.dir.
-    outputDir.set(resourcesRoot.map { it.dir(platformId) })
+    outputDir.set(resourcesRoot.map { it.dir(hostPlatformId) })
 }
 
 val versionName = providers.gradleProperty("spraakie.versionName").get()
@@ -195,6 +195,6 @@ tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(bu
 // The smoke test loads the real native libraries built for this computer.
 tasks.matching { it.name == "jvmTest" }.configureEach {
     dependsOn(buildNative)
-    (this as Test).systemProperty("spraakie.nativeDir", resourcesRoot.get().dir(platformId).asFile.absolutePath)
+    (this as Test).systemProperty("spraakie.nativeDir", resourcesRoot.get().dir(hostPlatformId).asFile.absolutePath)
     (this as Test).testLogging { showStandardStreams = true }
 }

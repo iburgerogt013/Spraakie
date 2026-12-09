@@ -3,6 +3,8 @@ package nl.spraakie.ui.about
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import nl.spraakie.ui.components.capitalized
+import nl.spraakie.ui.components.LocalDeviceWords
 import nl.spraakie.model.ModelNotices
 import nl.spraakie.AppInfo
 import androidx.compose.foundation.clickable
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -216,6 +219,7 @@ private fun Hero() {
 
 @Composable
 private fun PrivacyCard() {
+    val words = LocalDeviceWords.current
     val local = LocalSpraakieColors.current
     Card(
         colors = CardDefaults.cardColors(containerColor = local.localContainer, contentColor = local.onLocalContainer),
@@ -223,7 +227,7 @@ private fun PrivacyCard() {
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Gemaakt voor privacy", style = MaterialTheme.typography.titleMedium)
-            PrivacyLine(Icons.Rounded.PhoneAndroid, "Spraakherkenning en samenvatten draaien op deze telefoon.")
+            PrivacyLine(if (words.kind == "telefoon") Icons.Rounded.PhoneAndroid else Icons.Rounded.Computer, "Spraakherkenning en samenvatten draaien op ${words.thisOne}.")
             PrivacyLine(Icons.Rounded.CloudOff, "Geen cloud, geen account, geen analytics.")
             PrivacyLine(Icons.Rounded.Lock, "Notities staan alleen in de afgeschermde app-opslag.")
         }
@@ -280,6 +284,7 @@ private fun LanguageSetting(current: String, onChange: (String) -> Unit) {
 
 @Composable
 private fun ThreadsSetting(current: Int, onChange: (Int) -> Unit) {
+    val words = LocalDeviceWords.current
     val cores = Runtime.getRuntime().availableProcessors()
     var value by remember(current) { mutableFloatStateOf(current.toFloat()) }
     Column(Modifier.padding(16.dp)) {
@@ -292,7 +297,7 @@ private fun ThreadsSetting(current: Int, onChange: (Int) -> Unit) {
             )
         }
         Text(
-            "Meer kernen is meestal sneller, maar gebruikt meer batterij. Dit toestel heeft $cores kernen.",
+            "Meer kernen is meestal sneller, maar gebruikt meer stroom. ${words.thisOne.capitalized()} heeft $cores kernen.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

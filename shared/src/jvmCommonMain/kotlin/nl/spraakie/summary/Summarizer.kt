@@ -60,7 +60,7 @@ class Summarizer(private val llama: LlamaEngine, private val models: ModelManage
                 if (!style.basicSupported) {
                     SummaryOutcome.Failed("\"${style.label}\" heeft een AI-model nodig.")
                 } else {
-                    onProgress(SummaryProgress("Samenvatten op je toestel…"))
+                    onProgress(SummaryProgress("Samenvatten op je apparaat…"))
                     SummaryOutcome.Success(BasicSummarizer.summarize(transcript, style), null)
                 }
             }
@@ -157,7 +157,7 @@ class Summarizer(private val llama: LlamaEngine, private val models: ModelManage
             }
         }
         return outcome ?: SummaryOutcome.Failed(
-            "${spec.name} kon niet worden geladen. Mogelijk heeft je telefoon te weinig werkgeheugen; probeer een kleiner model.",
+            "${spec.name} kon niet worden geladen. Mogelijk heeft je apparaat te weinig werkgeheugen; probeer een kleiner model.",
         )
     }
 

@@ -33,6 +33,7 @@ import nl.spraakie.ui.theme.LocalSpraakieColors
 @Composable
 fun LocalBadge(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalSpraakieColors.current
+    val words = LocalDeviceWords.current
     val pulse = rememberInfiniteTransition(label = "pulse")
     val alpha by pulse.animateFloat(
         initialValue = 1f,
@@ -45,7 +46,7 @@ fun LocalBadge(onClick: () -> Unit, modifier: Modifier = Modifier) {
         shape = CircleShape,
         color = colors.localContainer,
         contentColor = colors.onLocalContainer,
-        modifier = modifier.semantics { contentDescription = "Alles draait lokaal op dit toestel. Tik voor details." },
+        modifier = modifier.semantics { contentDescription = "Alles draait lokaal op ${words.thisOne}. ${words.tap.capitalized()} voor details." },
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

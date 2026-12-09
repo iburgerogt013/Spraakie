@@ -60,6 +60,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import nl.spraakie.ui.components.capitalized
+import nl.spraakie.ui.components.DeviceWords
+import nl.spraakie.ui.components.LocalDeviceWords
 import nl.spraakie.AppContainer
 import nl.spraakie.platform.KeepScreenOn
 import nl.spraakie.platform.PickKind
@@ -79,6 +82,7 @@ fun RecordScreen(
     onOpenNote: (String) -> Unit,
     onOpenModels: () -> Unit,
 ) {
+    val words = LocalDeviceWords.current
     val vm: RecordViewModel = viewModel { RecordViewModel(container) }
     val state by vm.state.collectAsStateWithLifecycle()
     val openNote by vm.openNote.collectAsStateWithLifecycle()
@@ -121,7 +125,7 @@ fun RecordScreen(
 
             Spacer(Modifier.height(24.dp))
             AnimatedContent(
-                targetState = headerFor(state),
+                targetState = headerFor(state, words),
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
                 label = "header",
             ) { (title, subtitle) ->
@@ -148,14 +152,14 @@ fun RecordScreen(
 
             when (val phase = state.phase) {
                 is RecordPhase.Transcribing -> ProgressCard(
-                    title = "Transcriberen op je toestel",
+                    title = "Transcriberen op ${words.yours}",
                     progress = phase.progress / 100f,
                     label = "${phase.progress}%",
                     preview = phase.preview,
                     onCancel = vm::cancel,
                 )
                 is RecordPhase.Diarizing -> ProgressCard(
-                    title = "Sprekers herkennen op je toestel",
+                    title = "Sprekers herkennen op ${words.yours}",
                     progress = phase.progress / 100f,
                     label = "${phase.progress}%",
                     preview = "",
@@ -233,13 +237,13 @@ fun RecordScreen(
     }
 }
 
-private fun headerFor(state: RecordUiState): Pair<String, String> = when (state.phase) {
+private fun headerFor(state: RecordUiState, words: DeviceWords): Pair<String, String> = when (state.phase) {
     RecordPhase.Recording -> formatElapsed(state.elapsedMs) to
-        if (state.paused) "Gepauzeerd" else "Opname loopt · tik op stop om te transcriberen"
+        if (state.paused) "Gepauzeerd" else "Opname loopt · ${words.tap} op stop om te transcriberen"
     is RecordPhase.Transcribing -> "Even geduld…" to "Je opname wordt omgezet naar tekst, zonder internet."
-    is RecordPhase.Decoding -> "Bestand inlezen…" to "Het audiobestand wordt op je toestel gedecodeerd."
+    is RecordPhase.Decoding -> "Bestand inlezen…" to "Het audiobestand wordt op ${words.yours} gedecodeerd."
     is RecordPhase.Diarizing -> "Bijna klaar…" to "Spraakie zoekt uit wie wat zei, zonder internet."
-    RecordPhase.Idle -> "Wat wil je vastleggen?" to "Tik op de microfoon en begin met praten."
+    RecordPhase.Idle -> "Wat wil je vastleggen?" to "${words.tap.capitalized()} op de microfoon en begin met praten."
 }
 
 private fun formatElapsed(ms: Long): String {
@@ -293,6 +297,7 @@ private fun ProgressCard(title: String, progress: Float, label: String, preview:
 
 @Composable
 private fun ModelMissingCard(onOpenModels: () -> Unit) {
+    val words = LocalDeviceWords.current
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -304,7 +309,7 @@ private fun ModelMissingCard(onOpenModels: () -> Unit) {
             Text("Nog één stap", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(
-                "Download eenmalig een spraakmodel. Daarna werkt Spraakie volledig offline op je telefoon.",
+                "Download eenmalig een spraakmodel. Daarna werkt Spraakie volledig offline op ${words.yours}.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.height(12.dp))
@@ -319,6 +324,7 @@ private fun ModelMissingCard(onOpenModels: () -> Unit) {
 
 @Composable
 private fun EngineInfo(state: RecordUiState) {
+    val words = LocalDeviceWords.current
     val local = LocalSpraakieColors.current
     Surface(
         shape = MaterialTheme.shapes.medium,
@@ -329,7 +335,7 @@ private fun EngineInfo(state: RecordUiState) {
             Icon(Icons.Rounded.Memory, null, tint = local.local, modifier = Modifier.size(20.dp))
             Spacer(Modifier.size(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Verwerking op dit toestel", style = MaterialTheme.typography.labelLarge)
+                Text("Verwerking op ${words.thisOne}", style = MaterialTheme.typography.labelLarge)
                 Text(
                     listOfNotNull(
                         state.speechModel?.name ?: "Geen spraakmodel",

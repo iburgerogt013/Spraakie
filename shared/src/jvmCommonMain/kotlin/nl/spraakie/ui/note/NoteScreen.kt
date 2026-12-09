@@ -75,6 +75,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import nl.spraakie.ui.components.capitalized
+import nl.spraakie.ui.components.LocalDeviceWords
 import nl.spraakie.speakers.SpeakerText
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -100,6 +102,7 @@ fun NoteScreen(
     onBack: () -> Unit,
     onOpenModels: () -> Unit,
 ) {
+    val words = LocalDeviceWords.current
     val vm: NoteViewModel = viewModel(key = noteId) { NoteViewModel(container, noteId) }
     val state by vm.state.collectAsStateWithLifecycle()
     val platform = container.platform
@@ -232,7 +235,7 @@ fun NoteScreen(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Notitie verwijderen?") },
-            text = { Text("De transcriptie en alle samenvattingen worden van dit toestel verwijderd.") },
+            text = { Text("De transcriptie en alle samenvattingen worden van ${words.thisOne} verwijderd.") },
             confirmButton = {
                 TextButton(onClick = { confirmDelete = false; vm.deleteNote(onBack) }) { Text("Verwijderen") }
             },
@@ -366,6 +369,7 @@ private fun SummarizeCard(
     onStop: () -> Unit,
     onOpenModels: () -> Unit,
 ) {
+    val words = LocalDeviceWords.current
     val local = LocalSpraakieColors.current
     val aiActive = state.useAi && state.aiModel != null
     Card(
@@ -380,7 +384,7 @@ private fun SummarizeCard(
                 Spacer(Modifier.size(10.dp))
                 Text("Samenvatten", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 Surface(shape = MaterialTheme.shapes.small, color = local.localContainer, contentColor = local.onLocalContainer) {
-                    Text("op je toestel", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                    Text("op ${words.yours}", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
                 }
             }
             Spacer(Modifier.height(14.dp))

@@ -51,6 +51,7 @@ fun PrivacySheet(
     languageModel: String?,
     onDismiss: () -> Unit,
 ) {
+    val words = LocalDeviceWords.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val local = LocalSpraakieColors.current
     val online by rememberIsOnline()
@@ -74,7 +75,7 @@ fun PrivacySheet(
                 Icon(Icons.Rounded.Shield, null, tint = local.onLocalContainer, modifier = Modifier.size(36.dp))
             }
             Spacer(Modifier.height(16.dp))
-            Text("Alles blijft op je toestel", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+            Text("Alles blijft op ${words.yours}", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
             Spacer(Modifier.height(6.dp))
             Text(
                 "Spraakie gebruikt lokale AI. Je stem, je tekst en je samenvattingen worden nergens naartoe gestuurd.",
@@ -87,12 +88,12 @@ fun PrivacySheet(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 PrivacyRow(
                     Icons.Rounded.GraphicEq,
-                    "Spraakherkenning op je toestel",
-                    (speechModel ?: "Whisper") + " draait op de processor van deze telefoon.",
+                    "Spraakherkenning op ${words.yours}",
+                    (speechModel ?: "Whisper") + " draait op de processor van ${words.thisOne}.",
                 )
                 PrivacyRow(
                     Icons.Rounded.AutoAwesome,
-                    "Samenvatten op je toestel",
+                    "Samenvatten op ${words.yours}",
                     (languageModel?.let { "$it draait" } ?: "Het taalmodel draait") + " lokaal, zonder cloud.",
                 )
                 PrivacyRow(Icons.Rounded.CloudOff, "Geen cloud, geen account", "Geen servers, geen tracking, geen advertenties.")
@@ -124,7 +125,7 @@ fun PrivacySheet(
                         )
                         Text(
                             if (online) "Opnemen, transcriberen en samenvatten gebruiken geen internet."
-                            else "Werkt prima: alles gebeurt op dit toestel.",
+                            else "Werkt prima: alles gebeurt op ${words.thisOne}.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

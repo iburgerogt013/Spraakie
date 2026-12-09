@@ -44,6 +44,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import nl.spraakie.ui.components.capitalized
+import nl.spraakie.ui.components.LocalDeviceWords
 import nl.spraakie.AppContainer
 import nl.spraakie.data.Note
 import nl.spraakie.data.NoteSource
@@ -167,6 +169,7 @@ private fun NoteRow(note: Note, onClick: () -> Unit) {
 
 @Composable
 private fun EmptyState(modifier: Modifier) {
+    val words = LocalDeviceWords.current
     Column(
         modifier
             .fillMaxSize()
@@ -186,7 +189,7 @@ private fun EmptyState(modifier: Modifier) {
         Text("Nog geen notities", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(6.dp))
         Text(
-            "Neem iets op en Spraakie zet het hier neer, als tekst en samenvatting. Alles blijft op dit toestel.",
+            "Neem iets op en Spraakie zet het hier neer, als tekst en samenvatting. Alles blijft op ${words.thisOne}.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
