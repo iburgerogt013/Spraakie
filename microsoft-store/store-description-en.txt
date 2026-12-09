@@ -1,0 +1,41 @@
+Spraakie turns your voice into text and summarises it. Everything happens on your own computer: your recordings and text never go to the internet.
+
+100% ON-DEVICE
+• No cloud, no account, no ads, no tracking
+• Speech recognition and AI run on your computer, even without internet
+• Notes are kept only in the app's private storage
+• Internet is only needed to download a model once
+
+RECORD AND TRANSCRIBE
+• Record a memo, conversation or meeting and watch the text appear
+• Or convert an existing audio file (m4a, mp3, ogg, flac, wav)
+• Built on Whisper, with fast and accurate models to choose from
+• Works in Dutch, English and dozens of other languages
+
+SPEAKER RECOGNITION
+• Spraakie splits a conversation into turns: Speaker 1, Speaker 2, …
+• Give speakers a name, such as "Sanne" and "Pieter"
+• Works in any language; set the number of speakers or let Spraakie decide
+
+SEVEN WAYS TO SUMMARISE
+• Short – the gist in a few sentences
+• Key points – the main points as a list
+• Action items – tasks and agreements as a checklist, with who does what
+• Minutes – topics, decisions and actions
+• Plain language – clearly explained
+• Detailed – per topic, with details
+• Your own instruction – tell Spraakie what to do with the text
+Choose a language model (such as Gemma, Qwen or Llama) or the fast basic method without an AI model. Long recordings are summarised in parts automatically.
+
+NOTES
+• Search, edit, copy and share
+• Light and dark theme
+• Also available for Android, macOS and Linux
+
+GOOD TO KNOW
+• The app's interface is in Dutch
+• Models are downloaded once (32 MB to 2.5 GB) and then used offline
+• Larger models need a more powerful computer; each model shows what it needs and which one is recommended
+• AI can make mistakes. Check names, dates and amounts. You can report a summary from within the app.
+
+The source code is on GitHub. Privacy policy: https://iburgerogt013.github.io/Spraakie/privacy/

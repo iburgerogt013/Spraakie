@@ -1,0 +1,86 @@
+package nl.spraakie.platform
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import kotlinx.coroutines.flow.StateFlow
+import java.io.File
+import java.io.InputStream
+
+/**
+ * What the shared code needs from the operating system. Android and desktop (Windows, Linux, macOS)
+ * each provide one implementation; everything else in Spraakie is the same on every platform.
+ */
+interface Platform {
+    /** "Android", "Windows", "Linux" or "macOS". */
+    val name: String
+
+    /** App-private storage for notes, settings and models. */
+    val dataDir: File
+
+    /** Temporary files (audio being processed). */
+    val cacheDir: File
+
+    /** DataStore file for the settings. */
+    val settingsFile: File
+
+    /** Folder with the native libraries (ggml looks for its CPU backends here). */
+    val nativeLibraryDir: String
+
+    /** E.g. "Google Pixel 9, Android 16" or "Windows 11, x64". */
+    val deviceDescription: String
+
+    /** Loads a bundled native library by its short name, e.g. "spraakie". */
+    fun loadNativeLibrary(name: String)
+
+    /** Free space for models; 0 when unknown. */
+    fun freeBytes(): Long = runCatching { dataDir.usableSpace }.getOrDefault(0L)
+
+    fun copyToClipboard(label: String, text: String)
+
+    /** Opens the system share sheet; returns false where there is none (then the text is copied). */
+    fun share(title: String, text: String): Boolean
+
+    fun openUrl(url: String)
+
+    /** Opens the user's e-mail app with a prepared message; false when there is no e-mail app. */
+    fun sendEmail(to: String, subject: String, body: String): Boolean
+
+    fun createAudioRecorder(): AudioRecorder
+
+    /** Decodes any supported audio file to 16 kHz mono PCM16 (little endian) in [output]. */
+    suspend fun decodeAudio(source: PickedFile, output: File, onProgress: (Float) -> Unit)
+}
+
+/** A file the user picked (an Android content URI or a desktop file). */
+interface PickedFile {
+    val name: String?
+    fun open(): InputStream
+}
+
+/** Records the microphone to 16 kHz mono PCM16. */
+interface AudioRecorder {
+    val level: StateFlow<Float>
+    val elapsedMs: StateFlow<Long>
+    var paused: Boolean
+
+    /** Records until the coroutine is cancelled. */
+    suspend fun record(output: File)
+}
+
+enum class PickKind { AUDIO, SPEECH_MODEL, LANGUAGE_MODEL }
+
+/** Remembers a launcher for the platform's file picker. */
+@Composable
+expect fun rememberFilePicker(kind: PickKind, onPicked: (PickedFile) -> Unit): () -> Unit
+
+/** Remembers a launcher that asks for microphone access (where needed) and then calls [onGranted]. */
+@Composable
+expect fun rememberMicrophoneAccess(onGranted: () -> Unit): () -> Unit
+
+/** Keeps the screen awake while [enabled] (during recording and processing). */
+@Composable
+expect fun KeepScreenOn(enabled: Boolean)
+
+/** Live "is this device online" state, used to show that processing works without internet. */
+@Composable
+expect fun rememberIsOnline(): State<Boolean>

@@ -1,0 +1,102 @@
+# Builds Spraakie for Windows, Linux and macOS. Every platform uses the same shared code as the
+# Android app; each OS/CPU is built natively on its own GitHub runner.
+#
+# Output (Actions run → Artifacts):
+#   Windows x64/ARM64: MSI and EXE installers + MSIX for the Microsoft Store
+#   Linux x64:         DEB and RPM
+#   macOS arm64/x64:   DMG
+name: Desktop
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: ["shared/**", "desktopApp/**", "native/**", "gradle/**", "*.gradle.kts", ".github/workflows/desktop.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64,   os: windows-latest, arch: x64 }
+          - { name: windows-arm64, os: windows-11-arm, arch: arm64 }
+          - { name: linux-x64,     os: ubuntu-22.04,   arch: x64 }
+          - { name: macos-arm64,   os: macos-15,       arch: arm64 }
+          - { name: macos-x64,     os: macos-15-intel, arch: x64 }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # The project also contains the Android app; Gradle needs the Android SDK to load it,
+      # even when only the desktop app is built (not every runner image has it).
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-37.1"
+
+      - name: Long file paths (Windows)
+        if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+
+      - name: Build tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build rpm fakeroot
+
+      - name: Build tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja || true
+
+      - name: Version
+        id: version
+        shell: bash
+        run: echo "name=$(sed -n 's/^spraakie.versionName=//p' gradle.properties)" >> "$GITHUB_OUTPUT"
+
+      - name: Unit tests (shared code)
+        shell: bash
+        run: ./gradlew :shared:desktopTest --no-daemon
+
+      - name: Build installers
+        shell: bash
+        run: ./gradlew :desktopApp:packageDistributionForCurrentOS :desktopApp:createDistributable --no-daemon
+
+      - name: MSIX for the Microsoft Store
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: >
+          ./desktopApp/msix/make-msix.ps1
+          -AppDir desktopApp/build/compose/binaries/main/app/Spraakie
+          -Version ${{ steps.version.outputs.name }}
+          -Arch ${{ matrix.arch }}
+          -Out desktopApp/build/compose/binaries/main/msix/Spraakie-${{ steps.version.outputs.name }}-${{ matrix.arch }}.msix
+
+      - name: Smoke test (native libraries load)
+        shell: bash
+        run: ./gradlew :desktopApp:jvmTest --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spraakie-${{ steps.version.outputs.name }}-${{ matrix.name }}
+          path: |
+            desktopApp/build/compose/binaries/main/msi/*.msi
+            desktopApp/build/compose/binaries/main/exe/*.exe
+            desktopApp/build/compose/binaries/main/msix/*.msix
+            desktopApp/build/compose/binaries/main/deb/*.deb
+            desktopApp/build/compose/binaries/main/rpm/*.rpm
+            desktopApp/build/compose/binaries/main/dmg/*.dmg
+          if-no-files-found: error

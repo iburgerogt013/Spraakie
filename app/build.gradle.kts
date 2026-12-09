@@ -6,7 +6,6 @@ import javax.inject.Inject
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.kotlin.serialization)
 }
 
 // ABIs to build native code for. Override with -Pspraakie.abis=arm64-v8a for a faster local build.
@@ -94,13 +93,9 @@ android {
         applicationId = "nl.spraakie"
         minSdk = 28
         targetSdk = 36
-        // Bump both when releasing. versionName is shown in the app.
-        versionCode = 5
-        versionName = "1.1.1"
-        // Public developer contact (privacy policy, store listing, reports of AI text): gradle.properties.
-        val contactEmail = (findProperty("spraakie.contactEmail") as String?).orEmpty().trim()
-        buildConfigField("String", "CONTACT_EMAIL", "\"$contactEmail\"")
-
+        // One version for all platforms: spraakie.versionName / versionCode in gradle.properties.
+        versionCode = providers.gradleProperty("spraakie.versionCode").get().toInt()
+        versionName = providers.gradleProperty("spraakie.versionName").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
@@ -133,7 +128,7 @@ android {
 
     externalNativeBuild {
         cmake {
-            path("src/main/cpp/CMakeLists.txt")
+            path("../native/CMakeLists.txt")
             version = "3.31.6"
         }
     }
@@ -195,20 +190,15 @@ android {
 }
 
 dependencies {
+    implementation(project(":shared"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.navigation.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons.extended)
-    implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.kotlinx.serialization.json)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     debugImplementation(libs.androidx.compose.ui.test.manifest)

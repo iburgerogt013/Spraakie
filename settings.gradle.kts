@@ -21,4 +21,6 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Spraakie"
+include(":shared")
 include(":app")
+include(":desktopApp")

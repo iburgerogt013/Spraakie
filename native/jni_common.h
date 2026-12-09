@@ -1,0 +1,32 @@
+#pragma once
+
+#include <jni.h>
+#include <string>
+
+#ifdef __ANDROID__
+#include <android/log.h>
+#else
+// Desktop (Windows, Linux, macOS): log to stderr with the same macros and priorities.
+#include <cstdio>
+enum { ANDROID_LOG_DEBUG = 3, ANDROID_LOG_INFO = 4, ANDROID_LOG_WARN = 5, ANDROID_LOG_ERROR = 6 };
+#define __android_log_print(prio, tag, ...) \
+    (std::fprintf(stderr, "[%s] ", tag), std::fprintf(stderr, __VA_ARGS__), std::fputc('\n', stderr), 0)
+#endif
+
+#define SPRAAKIE_TAG "SpraakieNative"
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO,  SPRAAKIE_TAG, __VA_ARGS__)
+#define LOGW(...) __android_log_print(ANDROID_LOG_WARN,  SPRAAKIE_TAG, __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, SPRAAKIE_TAG, __VA_ARGS__)
+
+namespace spraakie {
+
+// Converts a Java string to UTF-8 (handles characters outside the BMP correctly).
+std::string to_utf8(JNIEnv * env, jstring str);
+
+// Creates a Java byte[] with the given bytes; Kotlin decodes it as UTF-8.
+jbyteArray to_bytes(JNIEnv * env, const std::string & s);
+
+// Length of the longest prefix of `s` that does not end in an incomplete UTF-8 sequence.
+size_t complete_utf8_prefix(const std::string & s);
+
+} // namespace spraakie

@@ -2,7 +2,7 @@ package nl.spraakie.ui
 
 import android.content.Intent
 import nl.spraakie.summary.AiReport
-import nl.spraakie.ui.note.reportIntent
+import nl.spraakie.platform.AndroidPlatform
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,7 +32,7 @@ class ReportFlowTest {
 
     @Test
     fun reportBecomesAnEmailToTheDeveloper() {
-        val intent = reportIntent(report, to = "ontwikkelaar@example.com")
+        val intent = AndroidPlatform.emailIntent("ontwikkelaar@example.com", report.subject, report.body)
         assertEquals(Intent.ACTION_SENDTO, intent.action)
         assertEquals("mailto:", intent.dataString)
         assertArrayEquals(arrayOf("ontwikkelaar@example.com"), intent.getStringArrayExtra(Intent.EXTRA_EMAIL))
@@ -42,6 +42,6 @@ class ReportFlowTest {
 
     @Test
     fun withoutAContactAddressTheUserFillsItIn() {
-        assertFalse(reportIntent(report, to = "").hasExtra(Intent.EXTRA_EMAIL))
+        assertFalse(AndroidPlatform.emailIntent("", report.subject, report.body).hasExtra(Intent.EXTRA_EMAIL))
     }
 }

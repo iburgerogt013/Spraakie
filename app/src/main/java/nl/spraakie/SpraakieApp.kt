@@ -3,6 +3,7 @@ package nl.spraakie
 import android.app.Application
 import android.content.ComponentCallbacks2
 import kotlinx.coroutines.launch
+import nl.spraakie.platform.AndroidPlatform
 
 class SpraakieApp : Application() {
     lateinit var container: AppContainer
@@ -10,7 +11,7 @@ class SpraakieApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        container = AppContainer(this)
+        container = AppContainer(AndroidPlatform(this))
         container.scope.launch { container.notes.load() }
     }
 
