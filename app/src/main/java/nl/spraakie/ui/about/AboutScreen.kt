@@ -4,6 +4,9 @@ import android.os.Build
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import nl.spraakie.model.ModelNotices
+import nl.spraakie.AppInfo
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -139,14 +142,40 @@ fun AboutScreen(container: AppContainer, onLocalClick: () -> Unit) {
 
             TechnicalCard(engine)
 
-            Text(
-                "Spraakie gebruikt whisper.cpp en llama.cpp (MIT-licentie) en sherpa-onnx met ONNX Runtime (Apache 2.0 en MIT). " +
-                    "Modellen vallen onder hun eigen licentie; " +
-                    "die staat bij elk model op het tabblad Modellen.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
+            SectionCard("Licenties en vermeldingen") {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    NoticeText(
+                        "Software",
+                        "whisper.cpp en llama.cpp (MIT), sherpa-onnx (Apache 2.0) met ONNX Runtime (MIT), " +
+                            "Jetpack Compose en AndroidX (Apache 2.0).",
+                    )
+                    NoticeText("Gemma", ModelNotices.GEMMA)
+                    NoticeText("Llama", ModelNotices.LLAMA)
+                    NoticeText("Sprekerherkenning", ModelNotices.SPEAKERS)
+                    NoticeText(
+                        "Overige modellen",
+                        "Whisper (MIT, OpenAI) en Qwen 3.5 (Apache 2.0, Alibaba). Elk model toont zijn licentie op het tabblad Modellen.",
+                    )
+                }
+            }
+
+            SectionCard("Contact en privacy") {
+                ListItem(
+                    headlineContent = { Text("Privacybeleid") },
+                    supportingContent = { Text(AppInfo.PRIVACY_POLICY_URL) },
+                    modifier = Modifier.clickable { openUrl(context, AppInfo.PRIVACY_POLICY_URL) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+                if (AppInfo.CONTACT_EMAIL.isNotBlank()) {
+                    HorizontalDivider()
+                    ListItem(
+                        headlineContent = { Text("Contact") },
+                        supportingContent = { Text(AppInfo.CONTACT_EMAIL) },
+                        modifier = Modifier.clickable { openUrl(context, "mailto:${AppInfo.CONTACT_EMAIL}") },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                }
+            }
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -209,6 +238,20 @@ private fun PrivacyLine(icon: ImageVector, text: String) {
         Icon(icon, null, Modifier.size(18.dp))
         Spacer(Modifier.size(10.dp))
         Text(text, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun NoticeText(title: String, text: String) {
+    Column {
+        Text(title, style = MaterialTheme.typography.labelLarge)
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private fun openUrl(context: android.content.Context, url: String) {
+    runCatching {
+        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
     }
 }
 

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Share
@@ -110,6 +111,7 @@ fun NoteScreen(
     var menuOpen by remember { mutableStateOf(false) }
     var renaming by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var reporting by remember { mutableStateOf<Summary?>(null) }
 
     LaunchedEffect(state.message) {
         state.message?.let {
@@ -189,10 +191,22 @@ fun NoteScreen(
                     onCopy = { copyText(context, MarkdownLite.toPlainText(summary.text)) },
                     onShare = { shareText(context, note.title, MarkdownLite.toPlainText(summary.text)) },
                     onDelete = { vm.deleteSummary(summary.id) },
+                    onReport = { reporting = summary },
                 )
             }
             item { Spacer(Modifier.height(24.dp)) }
         }
+    }
+
+    reporting?.let { summary ->
+        ReportDialog(
+            summary = summary,
+            onDismiss = { reporting = null },
+            onSent = {
+                vm.markReported(summary.id)
+                reporting = null
+            },
+        )
     }
 
     if (renaming) {
@@ -500,7 +514,13 @@ private fun SummarizeCard(
 }
 
 @Composable
-private fun SummaryCard(summary: Summary, onCopy: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
+private fun SummaryCard(
+    summary: Summary,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
+    onReport: () -> Unit,
+) {
     val style = SummaryStyle.fromName(summary.style)
     var menu by remember { mutableStateOf(false) }
     Card(
@@ -518,6 +538,7 @@ private fun SummaryCard(summary: Summary, onCopy: () -> Unit, onShare: () -> Uni
                         listOfNotNull(
                             summary.engine,
                             summary.tokensPerSecond?.let { "%.1f tokens/s".format(it) },
+                            "gemeld".takeIf { summary.reported },
                             DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(summary.createdAt)),
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.labelSmall,
@@ -531,6 +552,11 @@ private fun SummaryCard(summary: Summary, onCopy: () -> Unit, onShare: () -> Uni
                         text = { Text("Delen") },
                         leadingIcon = { Icon(Icons.Rounded.Share, null) },
                         onClick = { menu = false; onShare() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (summary.reported) "Opnieuw melden" else "Melden") },
+                        leadingIcon = { Icon(Icons.Rounded.Flag, null) },
+                        onClick = { menu = false; onReport() },
                     )
                     DropdownMenuItem(
                         text = { Text("Verwijderen") },

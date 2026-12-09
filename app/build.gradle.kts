@@ -95,8 +95,11 @@ android {
         minSdk = 28
         targetSdk = 36
         // Bump both when releasing. versionName is shown in the app.
-        versionCode = 4
-        versionName = "1.1.0"
+        versionCode = 5
+        versionName = "1.1.1"
+        // Public developer contact (privacy policy, store listing, reports of AI text): gradle.properties.
+        val contactEmail = (findProperty("spraakie.contactEmail") as String?).orEmpty().trim()
+        buildConfigField("String", "CONTACT_EMAIL", "\"$contactEmail\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
