@@ -23,7 +23,7 @@ class MultiPartModelTest {
 
     @Test
     fun speakerModelIsInstalledOnlyWithAllItsFiles() {
-        val manager = ModelManager(app, CoroutineScope(Dispatchers.Unconfined))
+        val manager = ModelManager(app.filesDir, CoroutineScope(Dispatchers.Unconfined))
         val main = manager.fileFor(spec)
         val part = manager.partFile(spec.parts.single())
 
