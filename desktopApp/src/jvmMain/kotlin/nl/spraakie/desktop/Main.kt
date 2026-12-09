@@ -35,7 +35,12 @@ fun main() {
     }
 
     application {
-        val state = rememberWindowState(size = DpSize(1100.dp, 820.dp), position = WindowPosition.PlatformDefault)
+        // -Dspraakie.window=1920x1080 opens at an exact size at the top-left (used for store screenshots).
+        val fixed = System.getProperty("spraakie.window")?.split("x")?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 }
+        val state = rememberWindowState(
+            size = fixed?.let { DpSize(it[0].dp, it[1].dp) } ?: DpSize(1100.dp, 820.dp),
+            position = if (fixed != null) WindowPosition(0.dp, 0.dp) else WindowPosition.PlatformDefault,
+        )
         Window(
             onCloseRequest = {
                 runBlocking {
@@ -45,6 +50,7 @@ fun main() {
                 exitApplication()
             },
             title = "Spraakie ${BuildInfo.VERSION_NAME}",
+            undecorated = fixed != null,
             icon = icon,
             state = state,
         ) {

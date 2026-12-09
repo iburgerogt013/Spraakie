@@ -327,7 +327,7 @@ private fun TechnicalCard(engine: EngineInfo?, device: String) {
                     else -> "sherpa-onnx ${engine.sherpa}"
                 },
             )
-            TechRow("Toestel", device)
+            TechRow(LocalDeviceWords.current.kind.capitalized(), device)
             ListItem(
                 headlineContent = { Text("Processorfuncties") },
                 trailingContent = { Icon(if (showCpu) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null) },

@@ -1,5 +1,20 @@
 # Wijzigingen
 
+## 2.0.0 – 10 december 2026
+
+### Nieuw: Spraakie voor Windows, macOS en Linux
+- Dezelfde app op de computer: opnemen, audiobestanden omzetten, sprekers herkennen en samenvatten, volledig
+  lokaal. Alle schermen en functies zijn gedeeld met de Android-app; nieuwe functies komen voortaan op alle
+  platforms tegelijk.
+- Windows 10/11 (x64 en ARM), macOS (Apple-chip met Metal-versnelling, en Intel) en Linux (x64).
+- Audiobestanden: WAV, MP3, FLAC en OGG overal; M4A/AAC via Windows en macOS zelf (op Linux met ffmpeg).
+- Brede vensters krijgen een zijbalk met tabbladen en een prettige leesbreedte (ook op Android-tablets).
+- Teksten passen zich aan: "je computer" en "klik" op de desktop, "je toestel" en "tik" op Android.
+
+### Voor Android
+- Geen zichtbare veranderingen; de app is intern omgebouwd naar de gedeelde code. Je notities en instellingen
+  blijven gewoon bewaard.
+
 ## 1.1.1 – 10 december 2026
 
 Voorbereiding op Google Play.

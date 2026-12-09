@@ -1,19 +1,35 @@
 # Spraakie
 
-Een Android-app die spraak omzet naar tekst en die tekst samenvat, **volledig lokaal op je telefoon**.
-Geen cloud, geen account, geen tracking: je stem en je tekst verlaten je toestel nooit.
+Spraakie zet spraak om naar tekst en vat die tekst samen, **volledig lokaal op je telefoon of computer**.
+Geen cloud, geen account, geen tracking: je stem en je tekst verlaten je apparaat nooit.
 
-**Huidige versie: 1.1.1.** Download de APK bij de [releases](https://github.com/iburgerogt013/Spraakie/releases).
+Beschikbaar voor **Android, Windows, macOS en Linux**, met één gedeelde codebasis: elke wijziging komt
+op alle platforms terecht.
+
+**Huidige versie: 2.0.0.** Downloads staan bij de [releases](https://github.com/iburgerogt013/Spraakie/releases).
 Zie [CHANGELOG.md](CHANGELOG.md) voor wat er per versie veranderd is.
 
 ## Installeren
 
-1. Download `Spraakie-1.1.1.apk` van de releasepagina op je Android-telefoon (Android 9 of nieuwer).
+### Android
+1. Download `Spraakie-2.0.0.apk` van de releasepagina op je Android-telefoon (Android 9 of nieuwer).
 2. Open het bestand en sta installeren uit deze bron toe.
 3. Open Spraakie, ga naar **Modellen** en download eenmalig een spraakmodel (en eventueel een taalmodel om samen te vatten).
 
 Had je een testversie (0.1.0) geïnstalleerd? Die is met een andere sleutel ondertekend. Verwijder hem eerst;
 let op: daarmee verdwijnen ook de notities en modellen van die versie.
+
+### Windows, macOS en Linux
+- **Windows 10/11** (x64 of ARM): via de Microsoft Store, of met het `.msi`-installatieprogramma. Dat is (nog)
+  niet ondertekend, dus Windows SmartScreen vraagt om bevestiging ("Meer info → Toch uitvoeren").
+- **macOS** (Apple-chip of Intel): `.dmg`. Niet ondertekend door Apple: open de app de eerste keer met
+  rechtermuisklik → Open.
+- **Linux** (x64): `.deb` (Debian, Ubuntu, Mint) of `.rpm` (Fedora, openSUSE).
+
+Werkgeheugen: 8 GB aanbevolen (4 GB is genoeg voor de kleine modellen). De app gebruikt alle
+processortypes van oud (SSE4.2) tot nieuw (AVX-512, Apple-chip met Metal) en kiest zelf de snelste route.
+Je notities staan in `%LOCALAPPDATA%\Spraakie` (Windows), `~/Library/Application Support/Spraakie` (macOS)
+of `~/.local/share/spraakie` (Linux).
 
 ## Wat kan het?
 
@@ -48,11 +64,13 @@ let op: daarmee verdwijnen ook de notities en modellen van die versie.
 
 ## Versie
 
-De versie staat in `app/build.gradle.kts` (`versionName` en `versionCode`). In de app zie je hem:
+De versie geldt voor alle platforms en staat in `gradle.properties` (`spraakie.versionName` en
+`spraakie.versionCode`). In de app zie je hem:
 
 - als chip naast de titel bovenaan (bijvoorbeeld `v1.0.0`);
 - onderaan het privacypaneel;
-- op het tabblad **Over**, samen met de versies van whisper.cpp en llama.cpp.
+- op het tabblad **Over**, samen met de versies van whisper.cpp, llama.cpp en sherpa-onnx;
+- op de desktop ook in de titelbalk.
 
 ## Modellen
 
@@ -95,6 +113,26 @@ bouw dan alleen voor telefoons (arm64):
 
 De APK komt in `app/build/outputs/apk/`. Standaard wordt gebouwd voor `arm64-v8a` (telefoons) en `x86_64` (emulator).
 
+### Desktop (Windows, macOS, Linux)
+
+Benodigd: JDK 17+, CMake 3.22+, een C++-compiler (Visual Studio 2022+ op Windows, Xcode op macOS, gcc/clang
+met Ninja op Linux) en `git`. Op Windows: `git config --global core.longpaths true`.
+
+```bash
+./gradlew :desktopApp:run
+```
+
+De eerste keer bouwt dit de C++-code voor je eigen computer (`:desktopApp:buildNative`). Installatieprogramma's
+voor het eigen besturingssysteem maak je met:
+
+```bash
+./gradlew :desktopApp:packageDistributionForCurrentOS
+```
+
+Elk platform moet op dat platform zelf gebouwd worden. Dat doet de GitHub-workflow
+[`desktop.yml`](.github/workflows/desktop.yml) voor Windows x64/ARM64, Linux x64 en macOS (Apple-chip en Intel),
+inclusief een MSIX-pakket voor de Microsoft Store. Zie [`microsoft-store/`](microsoft-store/README.md).
+
 ### Release bouwen en ondertekenen
 
 Een release wordt ondertekend met de releasesleutel. Die staat **nooit** in de repository; geef de gegevens mee
@@ -131,29 +169,40 @@ GitHub Pages gepubliceerd. Vul het contactadres overal in met:
 ## Testen
 
 ```bash
-./gradlew testDebugUnitTest -Pspraakie.abis=arm64-v8a
+./gradlew :shared:desktopTest
+./gradlew :app:testDebugUnitTest
+./gradlew :desktopApp:jvmTest
 ```
 
-Dit draait de unit tests (tekstsplitsing, basissamenvatter, Markdown, resampler, catalogus) en maakt
-screenshots van de schermen in `app/build/screenshots/` (Robolectric, met voorbeelddata).
+- `:shared:desktopTest`: de gedeelde logica (tekstsplitsing, samenvatters, sprekers, prompts, resampler).
+- `:app:testDebugUnitTest`: Android-schermen en -gedrag (Robolectric), met screenshots in `app/build/screenshots/`.
+- `:desktopApp:jvmTest`: laadt de echte C++-bibliotheken op de desktop en test het inlezen van audio. Met
+  `SPRAAKIE_TEST_MODELS_DIR` en `SPRAAKIE_TEST_AUDIO` draait ook de volledige keten (inlezen, transcriberen,
+  sprekers, samenvatten) met echte modellen.
 
 ## Projectstructuur
 
 ```
-app/src/main/cpp/            JNI-brug naar whisper.cpp en llama.cpp (gedeelde ggml-runtime)
-                             en naar sherpa-onnx voor sprekerherkenning (libspraakie-diarize)
-app/src/main/java/nl/spraakie/
-  engine/                    WhisperEngine, LlamaEngine, native laden
-  audio/                     AudioRecorder (16 kHz PCM) en AudioDecoder (bestanden → PCM)
-  model/                     Modelcatalogus en ModelManager (download, controle, import)
-  speakers/                  Woorden aan sprekers koppelen, sprekers tussen blokken koppelen, namen
-  summary/                   Stijlen, prompts, opdelen van lange teksten, basissamenvatter
-  data/                      Notities (JSON in app-opslag) en instellingen (DataStore)
-  ui/                        Compose-schermen: opnemen, notitie, notities, modellen, over
+shared/                      Gedeelde code voor alle platforms (Kotlin Multiplatform + Compose Multiplatform)
+  src/jvmCommonMain/         Logica en alle schermen:
+    engine/                  WhisperEngine, LlamaEngine, SpeakerDiarizer (JNI)
+    model/                   Modelcatalogus en ModelManager (download, controle, import)
+    speakers/                Woorden aan sprekers koppelen, sprekers tussen blokken koppelen, namen
+    summary/                 Stijlen, prompts, opdelen van lange teksten, basissamenvatter
+    data/                    Notities (JSON) en instellingen (DataStore)
+    platform/                Platform-interface: wat elk besturingssysteem levert
+    ui/                      Compose-schermen: opnemen, notitie, notities, modellen, over
+  src/androidMain/           Android: microfoon, MediaCodec, bestandskiezer, delen
+  src/desktopMain/           Desktop: Java Sound, audio-decoder, bestandsdialoog, klembord, e-mail
+app/                         Android-app (dunne schil)
+desktopApp/                  Desktop-app, installatiepakketten, MSIX voor de Microsoft Store
+native/                      C++-brug naar whisper.cpp, llama.cpp (ggml) en sherpa-onnx; desktop ook audio-decoding
+play-store/, microsoft-store/  Winkelteksten, afbeeldingen en stappenplannen
 ```
 
-De native code draait op de CPU. Er worden meerdere CPU-varianten van ggml meegeleverd (armv8.0 tot armv9.2),
-en de app kiest bij het starten de snelste die je telefoon ondersteunt.
+De native code draait op de CPU (en op de Mac ook op de GPU via Metal). Er worden meerdere CPU-varianten
+van ggml meegeleverd (Android: armv8.0 tot armv9.2; desktop: SSE4.2 tot AVX-512), en de app kiest bij het
+starten de snelste die je apparaat ondersteunt.
 
 ## Bekende beperkingen
 

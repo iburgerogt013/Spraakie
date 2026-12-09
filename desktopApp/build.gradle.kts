@@ -144,6 +144,7 @@ compose.desktop {
     application {
         mainClass = "nl.spraakie.desktop.MainKt"
         jvmArgs += listOf("-Xss4m")
+        System.getProperty("spraakie.window")?.let { jvmArgs += "-Dspraakie.window=$it" }
 
         nativeDistributions {
             appResourcesRootDir.set(resourcesRoot)

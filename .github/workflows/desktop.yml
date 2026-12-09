@@ -46,6 +46,10 @@ jobs:
         with:
           packages: "platforms;android-37.1"
 
+      - name: Long file paths (Windows)
+        if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+
       - name: Build tools (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ninja-build rpm fakeroot
