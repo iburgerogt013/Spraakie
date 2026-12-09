@@ -44,7 +44,7 @@ maar GitHub- en Play-versies zijn dan niet uitwisselbaar.
 Voeg via **Vertalingen beheren** ook Engels (en-US) toe met `short-en.txt` en `full-en.txt` (dezelfde afbeeldingen).
 
 **Winkelinstellingen:** categorie *Productiviteit*; tags bijvoorbeeld *Notities*, *Spraak naar tekst*, *Productiviteit*.
-**Contactgegevens:** e-mail `CONTACT_EMAIL`; website `https://iburgerogt013.github.io/Spraakie/`.
+**Contactgegevens:** e-mail `Igor.burger@gmail.com`; website `https://iburgerogt013.github.io/Spraakie/`.
 
 ## 4. App-content (Beleid → App-content)
 | Onderdeel | Antwoord |
@@ -69,7 +69,7 @@ Voeg via **Vertalingen beheren** ook Engels (en-US) toe met `short-en.txt` en `f
 - Daarna vraagt de console niets meer over versleuteling of verwijderen (geen account, geen verzamelde gegevens).
 
 ### Contentclassificatie (IARC-vragenlijst)
-- E-mailadres: `CONTACT_EMAIL` · Categorie: **Alle overige app-typen** (hulpprogramma/productiviteit).
+- E-mailadres: `Igor.burger@gmail.com` · Categorie: **Alle overige app-typen** (hulpprogramma/productiviteit).
 - Geweld, angst, seksualiteit, grof taalgebruik, drugs, gokken: **Nee**.
 - Kunnen gebruikers met elkaar communiceren of content delen in de app? **Nee** (alleen delen via Android).
 - Deelt de app de locatie? **Nee** · Digitale aankopen? **Nee** · Onbeperkte toegang tot internet/webbrowser? **Nee**.
