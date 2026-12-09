@@ -8,6 +8,24 @@
 //
 // Android uses MediaCodec instead and does not build this file.
 
+// System headers first: miniaudio includes <windows.h> itself, and stb_vorbis leaves short macros
+// (such as R) behind that would break the Media Foundation headers.
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <mfapi.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
+#include <mferror.h>
+#endif
+
+#ifdef __APPLE__
+#include <AudioToolbox/AudioToolbox.h>
+#include <CoreFoundation/CoreFoundation.h>
+#endif
+
 #include "jni_common.h"
 
 #include <algorithm>
@@ -29,21 +47,6 @@
 #undef STB_VORBIS_HEADER_ONLY
 #include "extras/stb_vorbis.c"
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#include <mfapi.h>
-#include <mfidl.h>
-#include <mfreadwrite.h>
-#include <mferror.h>
-#endif
-
-#ifdef __APPLE__
-#include <AudioToolbox/AudioToolbox.h>
-#include <CoreFoundation/CoreFoundation.h>
-#endif
 
 namespace {
 
