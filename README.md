@@ -118,6 +118,16 @@ Zonder releasesleutel wordt de release-build met de debug-sleutel ondertekend, z
 
 Bij een nieuwe versie: verhoog `versionCode` en `versionName` in `app/build.gradle.kts` en vul `CHANGELOG.md` aan.
 
+## Google Play
+
+Alles voor de Play Store staat in [`play-store/`](play-store/README.md): een stappenplan met de antwoorden voor de
+Play Console, winkelteksten (Nederlands en Engels) en afbeeldingen. Het privacybeleid staat in `docs/` en wordt via
+GitHub Pages gepubliceerd. Vul het contactadres overal in met:
+
+```bash
+./tools/set-contact-email.sh jouwadres@gmail.com
+```
+
 ## Testen
 
 ```bash

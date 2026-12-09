@@ -1,0 +1,6 @@
+Eerste versie in Google Play.
+• Spraak naar tekst op je telefoon met Whisper
+• Sprekers herkennen en een naam geven
+• Zeven soorten samenvattingen met een lokaal taalmodel
+• AI-samenvattingen melden vanuit de app
+Alles werkt offline nadat je een model hebt gedownload.
