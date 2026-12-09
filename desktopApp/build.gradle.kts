@@ -79,6 +79,8 @@ abstract class BuildDesktopNative : DefaultTask() {
         )
         if (!windows) configure += listOf("-G", "Ninja")
         if (windows) configure += listOf("-A", if (platformId.get().endsWith("arm64")) "ARM64" else "x64")
+        // llama.cpp needs Clang for Windows on ARM (MSVC lacks the ARM intrinsics it uses).
+        if (platformId.get() == "windows-arm64") configure += listOf("-T", "ClangCL")
         exec.exec { commandLine(configure) }
         exec.exec { commandLine("cmake", "--build", build.absolutePath, "--config", "Release", "--parallel") }
 

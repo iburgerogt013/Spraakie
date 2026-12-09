@@ -50,6 +50,12 @@ if(NOT ANDROID)
     set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
     set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
     set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
+    if(WIN32 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$")
+        # ggml has no CPU variant list for Windows on ARM: build one backend for the baseline that
+        # every Windows ARM laptop has (Snapdragon 8cx/SQ1 onwards: ARMv8.2 with dot product).
+        set(GGML_CPU_ALL_VARIANTS OFF CACHE BOOL "" FORCE)
+        set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod" CACHE STRING "" FORCE)
+    endif()
     if(APPLE)
         # Apple GPUs via Metal, with the shaders embedded in the library.
         set(GGML_METAL ON CACHE BOOL "" FORCE)
