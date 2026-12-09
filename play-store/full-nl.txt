@@ -1,0 +1,39 @@
+Spraakie zet je stem om in tekst en vat die tekst samen. Alles gebeurt op je eigen telefoon: je opnames en teksten gaan nooit naar internet.
+
+100% LOKAAL
+• Geen cloud, geen account, geen advertenties, geen tracking
+• Spraakherkenning en AI draaien op je telefoon, ook in vliegtuigmodus
+• Notities staan alleen in de afgeschermde opslag van de app
+• Internet is alleen nodig om eenmalig een model te downloaden
+
+OPNEMEN EN TRANSCRIBEREN
+• Neem een memo, gesprek of vergadering op en zie de tekst verschijnen
+• Of zet een bestaand audiobestand om (m4a, mp3, ogg, wav en meer)
+• Gebouwd op Whisper, met keuze uit snelle en nauwkeurige modellen
+• Werkt in het Nederlands en tientallen andere talen
+
+SPREKERS HERKENNEN
+• Spraakie verdeelt een gesprek in beurten: Spreker 1, Spreker 2, …
+• Geef sprekers een naam, bijvoorbeeld "Sanne" en "Pieter"
+• Werkt in elke taal; kies het aantal sprekers of laat Spraakie het bepalen
+
+SAMENVATTEN OP ZEVEN MANIEREN
+• Kort – de kern in een paar zinnen
+• Kernpunten – de belangrijkste punten als lijst
+• Actiepunten – taken en afspraken als checklist, met wie wat doet
+• Notulen – onderwerpen, besluiten en acties
+• Eenvoudige taal – helder uitgelegd
+• Uitgebreid – per onderwerp, met details
+• Eigen opdracht – vertel zelf wat Spraakie met de tekst moet doen
+Kies een taalmodel (zoals Gemma, Qwen of Llama) of de snelle basismethode zonder AI-model. Lange opnames worden automatisch in delen samengevat.
+
+NOTITIES
+• Zoeken, bewerken, kopiëren en delen
+• Licht en donker thema
+
+GOED OM TE WETEN
+• Modellen worden eenmalig gedownload (van 32 MB tot 2,5 GB) en daarna offline gebruikt
+• Grotere modellen vragen een krachtigere telefoon; bij elk model staat wat het nodig heeft en welk model wordt aanbevolen
+• AI kan fouten maken. Controleer namen, data en bedragen. Je kunt een samenvatting vanuit de app melden.
+
+De broncode staat op GitHub. Privacybeleid: https://iburgerogt013.github.io/Spraakie/privacy/

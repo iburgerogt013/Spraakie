@@ -1,0 +1,6 @@
+First release on Google Play.
+• On-device speech to text with Whisper
+• Recognise and name speakers
+• Seven kinds of summaries with an on-device language model
+• Report AI summaries from within the app
+Everything works offline once you have downloaded a model.

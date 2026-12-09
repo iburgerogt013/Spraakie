@@ -288,6 +288,14 @@ private fun ModelCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            spec.notice?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp, end = 8.dp),
+                )
+            }
             Spacer(Modifier.height(10.dp))
             when (state) {
                 ModelState.NotInstalled, is ModelState.Failed -> {

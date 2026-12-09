@@ -1,5 +1,18 @@
 # Wijzigingen
 
+## 1.1.1 – 10 december 2026
+
+Voorbereiding op Google Play.
+
+### Nieuw
+- **AI-tekst melden.** Klopt een samenvatting niet of is hij ongepast? Kies in het menu van de samenvatting
+  "Melden". Je kiest een reden en eventueel een toelichting; de melding wordt een e-mail aan de ontwikkelaar
+  die je eerst zelf ziet. De opname en transcriptie worden nooit meegestuurd. Gemelde samenvattingen krijgen
+  het label "gemeld".
+- **Licenties en vermeldingen** op het tabblad Over en bij de modellen (zoals "Built with Llama" en de
+  Gemma-gebruiksvoorwaarden).
+- **Contact en privacy** op het tabblad Over, met een link naar het privacybeleid.
+
 ## 1.1.0 – 9 december 2026
 
 ### Nieuw

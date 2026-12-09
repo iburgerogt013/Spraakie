@@ -145,6 +145,10 @@ class NoteViewModel(private val container: AppContainer, private val noteId: Str
         job?.cancel()
     }
 
+    fun markReported(id: String) = viewModelScope.launch {
+        container.notes.update(noteId) { n -> n.copy(summaries = n.summaries.map { if (it.id == id) it.copy(reported = true) else it }) }
+    }
+
     fun deleteSummary(id: String) = viewModelScope.launch {
         container.notes.update(noteId) { n -> n.copy(summaries = n.summaries.filterNot { it.id == id }) }
     }

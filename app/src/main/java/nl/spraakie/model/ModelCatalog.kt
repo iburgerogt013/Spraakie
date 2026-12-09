@@ -33,9 +33,20 @@ data class ModelSpec(
     val imported: Boolean = false,
     /** Extra files that belong to this model; it is installed only when all of them are present. */
     val parts: List<ModelPart> = emptyList(),
+    /** Attribution the model's licence asks to show (e.g. "Built with Llama"). */
+    val notice: String? = null,
 ) {
     /** Download size of the model including its extra parts. */
     val totalBytes: Long get() = sizeBytes + parts.sumOf { it.sizeBytes }
+}
+
+/** Attribution texts required or requested by model licences; shown with the model and on the About screen. */
+object ModelNotices {
+    const val GEMMA = "Gemma is provided under and subject to the Gemma Terms of Use found at ai.google.dev/gemma/terms."
+    const val LLAMA = "Built with Llama. Llama 3.2 is licensed under the Llama 3.2 Community License, " +
+        "Copyright © Meta Platforms, Inc. All Rights Reserved."
+    const val SPEAKERS = "pyannote segmentation 3.0 © CNRS (MIT). TitaNet Small © NVIDIA (CC BY 4.0), " +
+        "omgezet naar ONNX door het sherpa-onnx-project."
 }
 
 object ModelCatalog {
@@ -105,6 +116,7 @@ object ModelCatalog {
             sha256 = "8270790f3ab69fdfe860b7b64008d9a19986d8df7e407bb018184caa08798ebd",
             source = "Google Gemma 3",
             license = "Gemma-gebruiksvoorwaarden",
+            notice = ModelNotices.GEMMA,
             recommended = true,
             chatTemplate = "gemma",
         ),
@@ -133,6 +145,7 @@ object ModelCatalog {
             sha256 = "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff",
             source = "Meta Llama 3.2",
             license = "Llama 3.2 Community License",
+            notice = ModelNotices.LLAMA,
             chatTemplate = "llama3",
         ),
         ModelSpec(
@@ -146,6 +159,7 @@ object ModelCatalog {
             sha256 = "04a43a22e8d2003deda5acc262f68ec1005fa76c735a9962a8c77042a74a7d19",
             source = "Google Gemma 3",
             license = "Gemma-gebruiksvoorwaarden",
+            notice = ModelNotices.GEMMA,
             chatTemplate = "gemma",
         ),
     )
@@ -169,6 +183,7 @@ object ModelCatalog {
             sha256 = "ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e",
             source = "pyannote segmentation 3.0 en NVIDIA NeMo TitaNet Small via sherpa-onnx",
             license = "MIT en CC BY 4.0",
+            notice = ModelNotices.SPEAKERS,
             parts = listOf(
                 ModelPart(
                     fileName = "pyannote-segmentation-3.0-int8.onnx",

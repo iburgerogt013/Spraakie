@@ -33,4 +33,6 @@ data class Summary(
     val createdAt: Long,
     val customInstruction: String? = null,
     val tokensPerSecond: Double? = null,
+    /** The user reported this AI text to the developer. */
+    val reported: Boolean = false,
 )
