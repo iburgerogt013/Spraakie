@@ -41,6 +41,18 @@ class Summarizer(private val llama: LlamaEngine, private val models: ModelManage
         summaryLanguage: String,
         threads: Int,
         onProgress: (SummaryProgress) -> Unit,
+    ): SummaryOutcome = summarize(transcript, emptyList(), style, engine, customInstruction, summaryLanguage, threads, onProgress)
+
+    /** [speakers]: names used as paragraph labels in the transcript (empty when not recognised). */
+    suspend fun summarize(
+        transcript: String,
+        speakers: List<String>,
+        style: SummaryStyle,
+        engine: SummaryEngine,
+        customInstruction: String?,
+        summaryLanguage: String,
+        threads: Int,
+        onProgress: (SummaryProgress) -> Unit,
     ): SummaryOutcome {
         if (transcript.isBlank()) return SummaryOutcome.Failed("Er is nog geen tekst om samen te vatten.")
         return when (engine) {
@@ -53,13 +65,14 @@ class Summarizer(private val llama: LlamaEngine, private val models: ModelManage
                 }
             }
             is SummaryEngine.Ai -> summarizeWithModel(
-                transcript, style, engine.spec, customInstruction, summaryLanguage, threads, onProgress,
+                transcript, speakers, style, engine.spec, customInstruction, summaryLanguage, threads, onProgress,
             )
         }
     }
 
     private suspend fun summarizeWithModel(
         transcript: String,
+        speakers: List<String>,
         style: SummaryStyle,
         spec: ModelSpec,
         customInstruction: String?,
@@ -97,7 +110,7 @@ class Summarizer(private val llama: LlamaEngine, private val models: ModelManage
                     onProgress(SummaryProgress(stage, step = index + 1, steps = chunks.size + 1))
                     val result = session.generate(
                         system = systemPrompt(),
-                        user = userPrompt(PART_INSTRUCTION, chunk, summaryLanguage, isCombined = false),
+                        user = userPrompt(PART_INSTRUCTION, chunk, summaryLanguage, isCombined = false, speakers = speakers),
                         template = spec.chatTemplate,
                         assistantPrefix = spec.assistantPrefix,
                         maxTokens = partMaxTokens,
@@ -124,7 +137,7 @@ class Summarizer(private val llama: LlamaEngine, private val models: ModelManage
             val stage = "Wordt lokaal gegenereerd…"
             val result = session.generate(
                 system = systemPrompt(),
-                user = userPrompt(instruction, source, summaryLanguage, isCombined),
+                user = userPrompt(instruction, source, summaryLanguage, isCombined, speakers),
                 template = spec.chatTemplate,
                 assistantPrefix = spec.assistantPrefix,
                 maxTokens = style.maxTokens,
@@ -160,7 +173,13 @@ class Summarizer(private val llama: LlamaEngine, private val models: ModelManage
                 "De transcriptie is automatisch gemaakt en kan herkenningsfouten bevatten; interpreteer die verstandig. " +
                 "Geef direct het resultaat, zonder inleiding of afsluiting."
 
-        fun userPrompt(instruction: String, text: String, summaryLanguage: String, isCombined: Boolean): String {
+        fun userPrompt(
+            instruction: String,
+            text: String,
+            summaryLanguage: String,
+            isCombined: Boolean,
+            speakers: List<String> = emptyList(),
+        ): String {
             val language = if (summaryLanguage == "same") {
                 "Schrijf in dezelfde taal als de tekst."
             } else {
@@ -171,7 +190,16 @@ class Summarizer(private val llama: LlamaEngine, private val models: ModelManage
             } else {
                 "Transcriptie:"
             }
-            return "$instruction\n$language\n\n$label\n\"\"\"\n$text\n\"\"\""
+            // Tested with Gemma 3 1B and Qwen3.5 2B: explaining that "ik" is the current speaker makes
+            // the models attribute statements and tasks to the right person.
+            val speakerNote = if (speakers.isNotEmpty()) {
+                "\nDe tekst is een gesprek. Elke alinea is één beurt en begint met de naam van wie er praat, " +
+                    "gevolgd door een dubbele punt. \"Ik\" in een beurt is de persoon die op dat moment praat. " +
+                    "Gebruik die namen om aan te geven wie iets zegt, besluit of gaat doen."
+            } else {
+                ""
+            }
+            return "$instruction\n$language$speakerNote\n\n$label\n\"\"\"\n$text\n\"\"\""
         }
     }
 }

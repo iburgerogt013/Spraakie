@@ -22,7 +22,12 @@ import nl.spraakie.data.Note
 import nl.spraakie.data.NoteSource
 import nl.spraakie.data.Settings
 import nl.spraakie.data.SettingsRepository
+import nl.spraakie.engine.DiarizationResult
 import nl.spraakie.engine.TranscriptionResult
+import nl.spraakie.model.ModelCatalog
+import nl.spraakie.speakers.SpeakerAlignment
+import nl.spraakie.speakers.SpeakerText
+import nl.spraakie.speakers.SpeakerTurn
 import nl.spraakie.model.ModelSpec
 import nl.spraakie.model.ModelState
 import nl.spraakie.summary.TextTools
@@ -36,6 +41,7 @@ sealed interface RecordPhase {
     data object Recording : RecordPhase
     data class Decoding(val progress: Float) : RecordPhase
     data class Transcribing(val progress: Int, val preview: String) : RecordPhase
+    data class Diarizing(val progress: Int) : RecordPhase
 }
 
 data class RecordUiState(
@@ -45,6 +51,8 @@ data class RecordUiState(
     val levels: List<Float> = emptyList(),
     val speechModel: ModelSpec? = null,
     val speechModelReady: Boolean = false,
+    /** The speaker recognition model is downloaded. */
+    val speakerModelReady: Boolean = false,
     val settings: Settings = Settings(),
     val threads: Int = 4,
     val error: String? = null,
@@ -85,6 +93,7 @@ class RecordViewModel(private val container: AppContainer) : ViewModel() {
             levels = l.levels,
             speechModel = spec,
             speechModelReady = spec != null && states[spec.id] is ModelState.Installed,
+            speakerModelReady = states[ModelCatalog.speakerModelId] is ModelState.Installed,
             settings = settings,
             threads = SettingsRepository.effectiveThreads(settings.threads),
             error = l.error,
@@ -171,6 +180,14 @@ class RecordViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun setDiarize(on: Boolean) {
+        viewModelScope.launch { container.settings.setDiarize(on) }
+    }
+
+    fun setSpeakerCount(n: Int) {
+        viewModelScope.launch { container.settings.setSpeakerCount(n) }
+    }
+
     fun dismissError() {
         error.value = null
     }
@@ -198,6 +215,10 @@ class RecordViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
 
+        val speakerSpec = container.models.spec(ModelCatalog.speakerModelId)
+        val speakerModel = speakerSpec?.let { container.models.installedFile(it.id) }
+        val diarize = settings.diarize && speakerModel != null
+
         phase.value = RecordPhase.Transcribing(0, "")
         val preview = StringBuilder()
         val result = try {
@@ -207,6 +228,7 @@ class RecordViewModel(private val container: AppContainer) : ViewModel() {
                 language = settings.language,
                 threads = SettingsRepository.effectiveThreads(settings.threads),
                 accurate = settings.accurateMode,
+                wordTimestamps = diarize,
                 onProgress = { p ->
                     phase.update { if (it is RecordPhase.Transcribing) it.copy(progress = p) else it }
                 },
@@ -217,10 +239,40 @@ class RecordViewModel(private val container: AppContainer) : ViewModel() {
                     phase.update { if (it is RecordPhase.Transcribing) it.copy(preview = text) else it }
                 },
             )
-        } finally {
+        } catch (e: kotlinx.coroutines.CancellationException) {
             pcm.delete()
             if (currentFile == pcm) currentFile = null
+            throw e
         }
+
+        // Who spoke when. Failure here is not fatal: the note is saved without speakers.
+        var turns: List<SpeakerTurn>? = null
+        var speakerWarning: String? = null
+        if (diarize && result is TranscriptionResult.Success && result.text.isNotBlank()) {
+            phase.value = RecordPhase.Diarizing(0)
+            container.whisper.release() // frees the speech model's memory for the speaker models
+            val outcome = try {
+                container.diarizer.diarize(
+                    pcm = pcm,
+                    segmentationModel = container.models.partFile(speakerSpec!!.parts.single()),
+                    embeddingModel = speakerModel!!,
+                    numSpeakers = settings.speakerCount,
+                    threads = SettingsRepository.effectiveThreads(settings.threads),
+                    onProgress = { p -> phase.value = RecordPhase.Diarizing(p) },
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                pcm.delete()
+                if (currentFile == pcm) currentFile = null
+                throw e
+            }
+            when (outcome) {
+                is DiarizationResult.Success ->
+                    if (outcome.spans.isNotEmpty()) turns = SpeakerAlignment.turns(result.segments, outcome.spans)
+                is DiarizationResult.Failed -> speakerWarning = outcome.message + " De tekst is zonder sprekers bewaard."
+            }
+        }
+        pcm.delete()
+        if (currentFile == pcm) currentFile = null
 
         when (result) {
             is TranscriptionResult.Success -> {
@@ -228,6 +280,9 @@ class RecordViewModel(private val container: AppContainer) : ViewModel() {
                     error.value = "Er is geen spraak herkend. Probeer het nog eens, dichter bij de microfoon."
                 } else {
                     val now = System.currentTimeMillis()
+                    val speakerCount = turns?.maxOfOrNull { it.speaker + 1 } ?: 0
+                    val names = List(speakerCount) { SpeakerText.defaultName(it) }
+                    val transcript = if (turns != null) SpeakerText.format(turns, names) else result.text
                     val title = TextTools.titleFrom(result.text).ifBlank {
                         DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(now))
                     }
@@ -235,13 +290,15 @@ class RecordViewModel(private val container: AppContainer) : ViewModel() {
                         id = UUID.randomUUID().toString(),
                         createdAt = now,
                         title = title,
-                        transcript = result.text,
+                        transcript = transcript,
                         durationMs = durationMs,
                         language = settings.language,
                         speechModel = spec.name,
                         source = source,
+                        speakers = names,
                     )
                     container.notes.upsert(note)
+                    speakerWarning?.let { error.value = it }
                     _openNote.value = note.id
                 }
             }

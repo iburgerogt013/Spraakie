@@ -13,6 +13,11 @@ data class Note(
     val speechModel: String? = null,
     val source: NoteSource = NoteSource.RECORDING,
     val summaries: List<Summary> = emptyList(),
+    /**
+     * Speaker names in order of first appearance ("Spreker 1", … or names the user gave them).
+     * When not empty, the transcript consists of paragraphs that start with "<name>: ".
+     */
+    val speakers: List<String> = emptyList(),
 )
 
 @Serializable

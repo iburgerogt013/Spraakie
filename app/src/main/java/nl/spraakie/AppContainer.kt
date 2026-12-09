@@ -7,6 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import nl.spraakie.data.NotesRepository
 import nl.spraakie.data.SettingsRepository
 import nl.spraakie.engine.LlamaEngine
+import nl.spraakie.engine.SpeakerDiarizer
 import nl.spraakie.engine.WhisperEngine
 import nl.spraakie.model.ModelManager
 import nl.spraakie.summary.Summarizer
@@ -21,5 +22,6 @@ class AppContainer(context: Context) {
     val models = ModelManager(appContext, scope)
     val whisper = WhisperEngine(appContext)
     val llama = LlamaEngine(appContext)
+    val diarizer = SpeakerDiarizer(appContext)
     val summarizer = Summarizer(llama, models)
 }

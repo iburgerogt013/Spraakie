@@ -1,5 +1,22 @@
 # Wijzigingen
 
+## 1.1.0 – 9 december 2026
+
+### Nieuw
+- **Sprekers herkennen.** Zet bij Opnemen "Sprekers herkennen" aan en de transcriptie wordt verdeeld in beurten:
+  Spreker 1, Spreker 2, enzovoort, elk met een eigen kleur. Werkt in elke taal en volledig op je telefoon.
+- Kies het aantal sprekers (2 tot 6) als je dat weet, of laat Spraakie het zelf bepalen.
+- Tik op een spreker om een naam te geven, bijvoorbeeld "Sanne". De naam wordt aangepast in de tekst en in de
+  samenvattingen van die notitie.
+- AI-samenvattingen gebruiken de sprekernamen, zodat bijvoorbeeld bij Actiepunten staat wie wat gaat doen.
+- Nieuw, optioneel model op het tabblad Modellen: "Sprekerherkenning" (42 MB).
+
+### Goed om te weten
+- Lange opnames worden in blokken van 10 minuten verwerkt, zodat het geheugengebruik beperkt blijft.
+- De APK wordt groter door de rekenbibliotheek voor sprekerherkenning (ONNX Runtime): 42 MB in plaats van 20 MB.
+  Via de Play Store krijgt een telefoon alleen het eigen deel, ongeveer 10 MB extra.
+- Sprekerherkenning werkt alleen voor nieuwe opnames en is niet perfect bij heel korte beurten of door elkaar praten.
+
 ## 1.0.1 – 8 december 2026
 
 ### Opgelost

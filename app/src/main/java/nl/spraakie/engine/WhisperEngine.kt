@@ -27,6 +27,8 @@ class WhisperEngine(private val context: Context) {
         language: String,
         threads: Int,
         accurate: Boolean,
+        /** Segments are single words with their own timestamps (needed for speaker recognition). */
+        wordTimestamps: Boolean = false,
         onProgress: (Int) -> Unit,
         onSegment: (TranscriptSegment) -> Unit,
     ): TranscriptionResult = mutex.withLock {
@@ -46,7 +48,7 @@ class WhisperEngine(private val context: Context) {
             }
         }
         val rc = runAbortable(abort = { WhisperNative.nativeAbort(h) }) {
-            WhisperNative.nativeTranscribe(h, pcmFile.absolutePath, language, threads, accurate, callback)
+            WhisperNative.nativeTranscribe(h, pcmFile.absolutePath, language, threads, accurate, wordTimestamps, callback)
         }
         when {
             rc == 1 -> TranscriptionResult.Cancelled

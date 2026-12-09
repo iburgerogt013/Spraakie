@@ -66,7 +66,7 @@ class ModelManager(private val context: Context, private val scope: CoroutineSco
                 val existing = current[spec.id]
                 spec.id to when {
                     existing is ModelState.Downloading || existing is ModelState.Verifying -> existing
-                    fileFor(spec).exists() -> ModelState.Installed(fileFor(spec))
+                    allFilesPresent(spec) -> ModelState.Installed(fileFor(spec))
                     existing is ModelState.Failed -> existing
                     else -> ModelState.NotInstalled
                 }
@@ -82,8 +82,14 @@ class ModelManager(private val context: Context, private val scope: CoroutineSco
 
     fun installedFile(id: String?): File? {
         val spec = spec(id) ?: return null
-        return fileFor(spec).takeIf { it.exists() }
+        return fileFor(spec).takeIf { allFilesPresent(spec) }
     }
+
+    /** Location of an extra file of a multi-file model (see [ModelSpec.parts]). */
+    fun partFile(part: ModelPart): File = File(root, part.fileName)
+
+    private fun allFilesPresent(spec: ModelSpec): Boolean =
+        fileFor(spec).exists() && spec.parts.all { partFile(it).exists() }
 
     fun isInstalled(id: String?): Boolean = installedFile(id) != null
 
@@ -96,9 +102,17 @@ class ModelManager(private val context: Context, private val scope: CoroutineSco
         val url = spec.url ?: return
         if (jobs[spec.id]?.isActive == true) return
         jobs[spec.id] = scope.launch {
-            setState(spec.id, ModelState.Downloading(0, spec.sizeBytes))
+            setState(spec.id, ModelState.Downloading(0, spec.totalBytes))
             try {
-                downloadFile(spec, url)
+                // Extra parts first: the model only counts as installed once its main file exists too.
+                var done = 0L
+                for (part in spec.parts) {
+                    if (!partFile(part).exists()) {
+                        downloadFile(spec.id, partFile(part), part.url, part.sizeBytes, part.sha256, done, spec.totalBytes)
+                    }
+                    done += part.sizeBytes
+                }
+                downloadFile(spec.id, fileFor(spec), url, spec.sizeBytes, spec.sha256, done, spec.totalBytes)
                 setState(spec.id, ModelState.Installed(fileFor(spec)))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 setState(spec.id, ModelState.NotInstalled)
@@ -118,6 +132,10 @@ class ModelManager(private val context: Context, private val scope: CoroutineSco
         jobs.remove(spec.id)?.cancel()
         fileFor(spec).delete()
         File(root, spec.fileName + ".part").delete()
+        for (part in spec.parts) {
+            partFile(part).delete()
+            File(root, part.fileName + ".part").delete()
+        }
         refresh()
         setState(spec.id, ModelState.NotInstalled)
     }
@@ -161,14 +179,25 @@ class ModelManager(private val context: Context, private val scope: CoroutineSco
         _states.update { it + (id to state) }
     }
 
-    private suspend fun downloadFile(spec: ModelSpec, url: String) = withContext(Dispatchers.IO) {
-        val target = fileFor(spec)
-        val part = File(root, spec.fileName + ".part")
+    /**
+     * Downloads one file with resume support and SHA-256 verification. [progressBase] and
+     * [progressTotal] place this file's progress within the whole model (for multi-file models).
+     */
+    private suspend fun downloadFile(
+        modelId: String,
+        target: File,
+        url: String,
+        sizeBytes: Long,
+        sha256: String?,
+        progressBase: Long,
+        progressTotal: Long,
+    ) = withContext(Dispatchers.IO) {
+        val part = File(target.path + ".part")
         val digest = MessageDigest.getInstance("SHA-256")
 
         // Resume a previous partial download: hash what we already have first.
         var downloaded = if (part.exists()) part.length() else 0L
-        if (downloaded > spec.sizeBytes) {
+        if (downloaded > sizeBytes) {
             part.delete()
             downloaded = 0
         }
@@ -200,7 +229,6 @@ class ModelManager(private val context: Context, private val scope: CoroutineSco
             } else if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
                 throw IOException("Server antwoordde met HTTP $code")
             }
-            val total = spec.sizeBytes
             connection.inputStream.use { input ->
                 FileOutputStream(part, downloaded > 0).use { out ->
                     val buf = ByteArray(1 shl 16)
@@ -214,7 +242,7 @@ class ModelManager(private val context: Context, private val scope: CoroutineSco
                         downloaded += n
                         if (downloaded - lastReport > 512 * 1024) {
                             lastReport = downloaded
-                            setState(spec.id, ModelState.Downloading(downloaded, total))
+                            setState(modelId, ModelState.Downloading(progressBase + downloaded, progressTotal))
                         }
                     }
                 }
@@ -223,9 +251,9 @@ class ModelManager(private val context: Context, private val scope: CoroutineSco
             connection.disconnect()
         }
 
-        setState(spec.id, ModelState.Verifying)
+        setState(modelId, ModelState.Verifying)
         val actual = digest.digest().joinToString("") { "%02x".format(it) }
-        if (spec.sha256 != null && !actual.equals(spec.sha256, ignoreCase = true)) {
+        if (sha256 != null && !actual.equals(sha256, ignoreCase = true)) {
             part.delete()
             throw IOException("Controle mislukt: het bestand is beschadigd. Probeer opnieuw.")
         }

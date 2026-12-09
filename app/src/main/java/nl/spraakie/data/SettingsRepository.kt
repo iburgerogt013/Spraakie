@@ -25,6 +25,10 @@ data class Settings(
     /** "nl" = always Dutch, "same" = language of the recording. */
     val summaryLanguage: String = "nl",
     val lastStyle: String = "BULLETS",
+    /** Recognise who is speaking (needs the speaker model). */
+    val diarize: Boolean = false,
+    /** Expected number of speakers; 0 = detect automatically. */
+    val speakerCount: Int = 0,
 )
 
 class SettingsRepository(private val context: Context) {
@@ -36,6 +40,8 @@ class SettingsRepository(private val context: Context) {
         val threads = intPreferencesKey("threads")
         val summaryLanguage = stringPreferencesKey("summary_language")
         val lastStyle = stringPreferencesKey("last_style")
+        val diarize = booleanPreferencesKey("diarize")
+        val speakerCount = intPreferencesKey("speaker_count")
     }
 
     val settings: Flow<Settings> = context.dataStore.data.map { p -> p.toSettings() }
@@ -50,6 +56,8 @@ class SettingsRepository(private val context: Context) {
             threads = this[Keys.threads] ?: d.threads,
             summaryLanguage = this[Keys.summaryLanguage] ?: d.summaryLanguage,
             lastStyle = this[Keys.lastStyle] ?: d.lastStyle,
+            diarize = this[Keys.diarize] ?: d.diarize,
+            speakerCount = this[Keys.speakerCount] ?: d.speakerCount,
         )
     }
 
@@ -60,6 +68,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun setThreads(n: Int) = context.dataStore.edit { it[Keys.threads] = n }
     suspend fun setSummaryLanguage(code: String) = context.dataStore.edit { it[Keys.summaryLanguage] = code }
     suspend fun setLastStyle(style: String) = context.dataStore.edit { it[Keys.lastStyle] = style }
+    suspend fun setDiarize(on: Boolean) = context.dataStore.edit { it[Keys.diarize] = on }
+    suspend fun setSpeakerCount(n: Int) = context.dataStore.edit { it[Keys.speakerCount] = n }
 
     companion object {
         fun effectiveThreads(setting: Int): Int {

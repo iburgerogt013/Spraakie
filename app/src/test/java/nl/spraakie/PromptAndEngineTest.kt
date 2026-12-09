@@ -35,6 +35,14 @@ class PromptAndEngineTest {
     }
 
     @Test
+    fun `user prompt explains speaker labels only when there are speakers`() {
+        val withSpeakers = Summarizer.userPrompt("Doe X.", "Sanne: Hoi.", "nl", false, listOf("Sanne"))
+        assertTrue(withSpeakers.contains("\"Ik\" in een beurt is de persoon die op dat moment praat."))
+        assertTrue(withSpeakers.indexOf("gesprek") < withSpeakers.indexOf("Transcriptie:"))
+        assertFalse(Summarizer.userPrompt("Doe X.", "Hoi.", "nl", false).contains("beurt"))
+    }
+
+    @Test
     fun `catalog is consistent`() {
         val ids = ModelCatalog.all.map { it.id }
         assertEquals(ids.size, ids.toSet().size)

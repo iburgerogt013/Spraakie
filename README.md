@@ -3,12 +3,12 @@
 Een Android-app die spraak omzet naar tekst en die tekst samenvat, **volledig lokaal op je telefoon**.
 Geen cloud, geen account, geen tracking: je stem en je tekst verlaten je toestel nooit.
 
-**Huidige versie: 1.0.1.** Download de APK bij de [releases](https://github.com/iburgerogt013/Spraakie/releases).
+**Huidige versie: 1.1.0.** Download de APK bij de [releases](https://github.com/iburgerogt013/Spraakie/releases).
 Zie [CHANGELOG.md](CHANGELOG.md) voor wat er per versie veranderd is.
 
 ## Installeren
 
-1. Download `Spraakie-1.0.1.apk` van de releasepagina op je Android-telefoon (Android 9 of nieuwer).
+1. Download `Spraakie-1.1.0.apk` van de releasepagina op je Android-telefoon (Android 9 of nieuwer).
 2. Open het bestand en sta installeren uit deze bron toe.
 3. Open Spraakie, ga naar **Modellen** en download eenmalig een spraakmodel (en eventueel een taalmodel om samen te vatten).
 
@@ -27,6 +27,9 @@ let op: daarmee verdwijnen ook de notities en modellen van die versie.
   - Eenvoudige taal: uitgelegd op B1-niveau
   - Uitgebreid: per onderwerp, met details
   - Eigen opdracht: je schrijft zelf wat er moet gebeuren
+- **Sprekers herkennen** (optioneel): de tekst wordt verdeeld in beurten met Spreker 1, Spreker 2, …
+  Tik op een spreker om er een naam van te maken; die naam komt ook in de samenvattingen. Werkt in elke taal,
+  via [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) met pyannote-segmentatie en NeMo TitaNet Small.
 - **Basismethode zonder AI-model**: kiest direct de belangrijkste zinnen (voor Kort, Kernpunten, Actiepunten en Notulen).
 - Lange opnames worden automatisch in delen samengevat en daarna samengevoegd.
 - Notities met zoeken, bewerken, kopiëren en delen.
@@ -65,6 +68,7 @@ een `.bin` voor Whisper of een `.gguf` voor llama.cpp.
 | Samenvatten | Qwen 3.5 2B (Q4_K_M) | 1,3 GB | volgt instructies goed |
 | Samenvatten | Llama 3.2 3B (Q4_K_M) | 2,0 GB | 4 GB+ werkgeheugen |
 | Samenvatten | Gemma 3 4B (Q4_K_M) | 2,5 GB | beste kwaliteit, 6 GB+ |
+| Sprekers | pyannote segmentation 3.0 (int8) + NeMo TitaNet Small | 42 MB | optioneel, voor gesprekken |
 
 Kleine taalmodellen kunnen fouten maken. De app laat dat ook zien.
 
@@ -126,10 +130,12 @@ screenshots van de schermen in `app/build/screenshots/` (Robolectric, met voorbe
 
 ```
 app/src/main/cpp/            JNI-brug naar whisper.cpp en llama.cpp (gedeelde ggml-runtime)
+                             en naar sherpa-onnx voor sprekerherkenning (libspraakie-diarize)
 app/src/main/java/nl/spraakie/
   engine/                    WhisperEngine, LlamaEngine, native laden
   audio/                     AudioRecorder (16 kHz PCM) en AudioDecoder (bestanden → PCM)
   model/                     Modelcatalogus en ModelManager (download, controle, import)
+  speakers/                  Woorden aan sprekers koppelen, sprekers tussen blokken koppelen, namen
   summary/                   Stijlen, prompts, opdelen van lange teksten, basissamenvatter
   data/                      Notities (JSON in app-opslag) en instellingen (DataStore)
   ui/                        Compose-schermen: opnemen, notitie, notities, modellen, over
@@ -143,8 +149,18 @@ en de app kiest bij het starten de snelste die je telefoon ondersteunt.
 - Opnemen werkt zolang de app open is (het scherm blijft aan). Opnemen op de achtergrond komt later.
 - Downloads lopen binnen de app. Wordt de app afgesloten, dan gaat de download de volgende keer verder.
 - De interface is in het Nederlands.
+- Sprekerherkenning is niet perfect. Heel korte beurten ("ja", "akkoord"), door elkaar praten en stemmen die erg
+  op elkaar lijken gaan soms mis. Kies het aantal sprekers als je dat weet; dat helpt. Op testgesprekken was
+  85–90% van de tekst aan de juiste spreker gekoppeld.
+- Sprekerherkenning kost extra tijd na het omzetten naar tekst (op een computer ongeveer 5 seconden per minuut
+  audio; op een telefoon langer) en werkt alleen voor nieuwe opnames, omdat de audio daarna wordt weggegooid.
 
 ## Licenties
 
-Spraakie gebruikt whisper.cpp en llama.cpp (MIT). De modellen hebben hun eigen licenties. Die staan in de app bij
-elk model: Whisper heeft MIT, Qwen Apache 2.0, Gemma de Gemma-gebruiksvoorwaarden en Llama de Llama 3.2 Community License.
+Spraakie gebruikt whisper.cpp en llama.cpp (MIT), en sherpa-onnx (Apache 2.0) met ONNX Runtime (MIT) voor
+sprekerherkenning; de header `app/src/main/cpp/third_party/sherpa-onnx/c-api.h` staat er met de bijbehorende
+licentie. De sherpa-onnx-bibliotheken voor Android worden bij het bouwen gedownload (vaste versie, SHA-256-controle).
+
+De modellen hebben hun eigen licenties. Die staan in de app bij elk model: Whisper heeft MIT, Qwen Apache 2.0,
+Gemma de Gemma-gebruiksvoorwaarden, Llama de Llama 3.2 Community License, pyannote segmentation 3.0 MIT en
+NVIDIA NeMo TitaNet Small CC BY 4.0.

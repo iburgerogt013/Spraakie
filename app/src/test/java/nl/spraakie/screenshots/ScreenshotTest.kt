@@ -40,11 +40,18 @@ class ScreenshotTest {
 
     private val app get() = ApplicationProvider.getApplicationContext<SpraakieApp>()
 
-    private fun seed(withModels: Boolean) = runBlocking {
+    private fun seed(withModels: Boolean, withSpeakers: Boolean = false) = runBlocking {
         val models = File(app.filesDir, "models").apply { mkdirs() }
         if (withModels) {
             File(models, "ggml-small-q5_1.bin").writeText("x")
             File(models, "gemma-3-1b-it-Q4_K_M.gguf").writeText("x")
+        }
+        if (withSpeakers) {
+            File(models, "nemo_en_titanet_small.onnx").writeText("x")
+            File(models, "pyannote-segmentation-3.0-int8.onnx").writeText("x")
+            app.container.settings.setDiarize(true)
+            app.container.notes.load()
+            app.container.notes.upsert(speakerNote)
         }
         app.container.models.refresh()
         app.container.notes.load()
@@ -106,7 +113,40 @@ class ScreenshotTest {
         shoot("5-over") { AboutScreen(app.container, {}) }
     }
 
+    @Test
+    fun recordWithSpeakers() {
+        seed(withModels = true, withSpeakers = true)
+        shoot("1c-opnemen-sprekers") { RecordScreen(app.container, {}, {}, {}) }
+    }
+
+    @Test
+    fun noteWithSpeakers() {
+        seed(withModels = true, withSpeakers = true)
+        shoot("2c-notitie-sprekers") { NoteScreen(app.container, speakerNote.id, {}, {}, {}) }
+    }
+
+    @Test
+    fun noteWithSpeakersDark() {
+        seed(withModels = true, withSpeakers = true)
+        shoot("2d-notitie-sprekers-donker", darkTheme = true) { NoteScreen(app.container, speakerNote.id, {}, {}, {}) }
+    }
+
     companion object {
+        val speakerNote = Note(
+            id = "n3",
+            createdAt = 1_765_200_000_000,
+            title = "Overleg website bakkerij",
+            transcript = "Sanne: Goedemorgen allemaal. Fijn dat jullie er zijn. Vandaag bespreken we de planning van de nieuwe website.\n\n" +
+                "Spreker 2: Goedemorgen. Ik heb gisteren het laatste ontwerp gedeeld. De klant was er erg tevreden over.\n\n" +
+                "Sanne: Mooi zo. Wanneer kunnen we live gaan?\n\n" +
+                "Spreker 3: Als de teksten op tijd binnen zijn, kunnen we op één maart live gaan.\n\n" +
+                "Pieter: De teksten voor de productpagina's lever ik uiterlijk vrijdag aan.",
+            durationMs = 57_000,
+            language = "nl",
+            speechModel = "Whisper Small",
+            speakers = listOf("Sanne", "Spreker 2", "Spreker 3", "Pieter"),
+        )
+
         val sampleNote = Note(
             id = "n1",
             createdAt = 1_765_100_000_000,

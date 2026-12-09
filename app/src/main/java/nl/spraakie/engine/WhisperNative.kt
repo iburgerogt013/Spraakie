@@ -18,6 +18,8 @@ internal object WhisperNative {
         language: String,
         threads: Int,
         beamSearch: Boolean,
+        /** Report one segment per word, with token timestamps (for matching words to speakers). */
+        wordTimestamps: Boolean,
         callback: Callback,
     ): Int
 
