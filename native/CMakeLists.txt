@@ -112,6 +112,28 @@ if(ANDROID)
     target_link_options(spraakie PRIVATE "-Wl,-z,max-page-size=16384")
 else()
     target_include_directories(spraakie PRIVATE ${JNI_INCLUDE_DIRS})
+
+    # Desktop audio file decoding (Android uses MediaCodec): miniaudio + the OS decoders.
+    FetchContent_Declare(miniaudio
+        GIT_REPOSITORY https://github.com/mackron/miniaudio.git
+        GIT_TAG        0.11.26
+        GIT_SHALLOW    TRUE)
+    FetchContent_GetProperties(miniaudio)
+    if(NOT miniaudio_POPULATED)
+        FetchContent_Populate(miniaudio)
+    endif()
+    target_sources(spraakie PRIVATE audio_decode.cpp)
+    target_include_directories(spraakie PRIVATE ${miniaudio_SOURCE_DIR})
+    if(MSVC)
+        set_source_files_properties(audio_decode.cpp PROPERTIES COMPILE_OPTIONS "/w")
+    else()
+        set_source_files_properties(audio_decode.cpp PROPERTIES COMPILE_OPTIONS "-w")
+    endif()
+    if(WIN32)
+        target_link_libraries(spraakie PRIVATE mfplat mfreadwrite mfuuid ole32)
+    elseif(APPLE)
+        target_link_libraries(spraakie PRIVATE "-framework AudioToolbox" "-framework CoreFoundation")
+    endif()
 endif()
 
 # ---------------------------------------------------------------------------

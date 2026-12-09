@@ -40,6 +40,12 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # The project also contains the Android app; Gradle needs the Android SDK to load it,
+      # even when only the desktop app is built (not every runner image has it).
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-37.1"
+
       - name: Build tools (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ninja-build rpm fakeroot

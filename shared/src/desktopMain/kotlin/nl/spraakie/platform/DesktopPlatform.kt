@@ -1,6 +1,6 @@
 package nl.spraakie.platform
 
-import nl.spraakie.audio.JavaSoundDecoder
+import nl.spraakie.audio.DesktopAudioDecoder
 import nl.spraakie.audio.JavaSoundRecorder
 import java.awt.Desktop
 import java.awt.Toolkit
@@ -84,7 +84,7 @@ class DesktopPlatform(
     override fun createAudioRecorder(): AudioRecorder = JavaSoundRecorder()
 
     override suspend fun decodeAudio(source: PickedFile, output: File, onProgress: (Float) -> Unit) =
-        JavaSoundDecoder.decodeToPcm16(source, output, onProgress)
+        DesktopAudioDecoder.decodeToPcm16(this, source, output, onProgress)
 
     companion object {
         /** Load order: dependencies first. Missing optional ones (e.g. ggml-metal) are skipped. */

@@ -117,7 +117,7 @@ object JavaSoundDecoder {
             AudioSystem.getAudioInputStream(BufferedInputStream(source.open()))
         } catch (e: UnsupportedAudioFileException) {
             throw IllegalArgumentException(
-                "Dit audioformaat kan Spraakie op de computer nog niet lezen. Gebruik een WAV-bestand.",
+                "Dit audioformaat wordt niet ondersteund.",
             )
         }
         input.use { raw ->
