@@ -63,6 +63,8 @@ if(NOT ANDROID)
         set(CMAKE_INSTALL_RPATH "$ORIGIN")
     endif()
     set(CMAKE_BUILD_WITH_INSTALL_RPATH ON)
+    # One file per library (no libfoo.1.dylib / libfoo.so.1 version links) to keep the packages small.
+    set(CMAKE_PLATFORM_NO_VERSIONED_SONAME ON)
     find_package(JNI REQUIRED)
 endif()
 

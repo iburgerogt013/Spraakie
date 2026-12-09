@@ -1,5 +1,6 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import java.io.File
+import java.nio.file.Files
 import java.net.URI
 import java.security.MessageDigest
 import javax.inject.Inject
@@ -85,7 +86,7 @@ abstract class BuildDesktopNative : DefaultTask() {
         fs.delete { delete(out) }
         out.mkdirs()
         val libPattern = Regex("""^(lib)?(spraakie|spraakie-diarize|llama|ggml.*)\.(so|dylib|dll)$""")
-        build.walkTopDown().filter { it.isFile && libPattern.matches(it.name) }.forEach { it.copyTo(File(out, it.name), true) }
+        build.walkTopDown().filter { it.isFile && !Files.isSymbolicLink(it.toPath()) && libPattern.matches(it.name) }.forEach { it.copyTo(File(out, it.name), true) }
         val sherpaLibs = Regex("""^(lib)?(sherpa-onnx-c-api|onnxruntime|onnxruntime_providers_shared)\.(so|dylib|dll)$""")
         sherpaDir.listFiles().orEmpty().filter { sherpaLibs.matches(it.name) }.forEach { it.copyTo(File(out, it.name), true) }
         logger.lifecycle("Native libraries for ${platformId.get()}: ${out.list()?.sorted()}")
