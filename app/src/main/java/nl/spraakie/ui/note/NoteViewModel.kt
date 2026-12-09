@@ -17,6 +17,7 @@ import nl.spraakie.data.SettingsRepository
 import nl.spraakie.data.Summary
 import nl.spraakie.model.ModelKind
 import nl.spraakie.model.ModelSpec
+import nl.spraakie.speakers.SpeakerText
 import nl.spraakie.summary.SummaryEngine
 import nl.spraakie.summary.SummaryOutcome
 import nl.spraakie.summary.SummaryProgress
@@ -111,6 +112,7 @@ class NoteViewModel(private val container: AppContainer, private val noteId: Str
             try {
                 val outcome = container.summarizer.summarize(
                     transcript = note.transcript,
+                    speakers = note.speakers,
                     style = chosenStyle,
                     engine = engine,
                     customInstruction = current.customInstruction,
@@ -149,6 +151,19 @@ class NoteViewModel(private val container: AppContainer, private val noteId: Str
 
     fun rename(title: String) = viewModelScope.launch {
         if (title.isNotBlank()) container.notes.update(noteId) { it.copy(title = title.trim()) }
+    }
+
+    /** Gives speaker [index] a name, in the transcript and in this note's summaries. */
+    fun renameSpeaker(index: Int, name: String) = viewModelScope.launch {
+        container.notes.update(noteId) { n ->
+            val old = n.speakers.getOrNull(index) ?: return@update n
+            if (SpeakerText.nameError(name, n.speakers, index) != null) return@update n
+            n.copy(
+                speakers = n.speakers.toMutableList().also { it[index] = name.trim() },
+                transcript = SpeakerText.renameInTranscript(n.transcript, old, name.trim()),
+                summaries = n.summaries.map { s -> s.copy(text = SpeakerText.renameMentions(s.text, old, name.trim())) },
+            )
+        }
     }
 
     fun updateTranscript(text: String) = viewModelScope.launch {

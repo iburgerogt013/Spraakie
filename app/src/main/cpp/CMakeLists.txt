@@ -61,6 +61,7 @@ target_link_libraries(whisper PUBLIC ggml)
 # ---------------------------------------------------------------------------
 add_library(spraakie SHARED
     jni_common.cpp
+    jni_strings.cpp
     whisper_jni.cpp
     llama_jni.cpp)
 
@@ -70,3 +71,20 @@ target_compile_definitions(spraakie PRIVATE
 
 target_link_libraries(spraakie PRIVATE whisper llama ggml android log)
 target_link_options(spraakie PRIVATE "-Wl,-z,max-page-size=16384")
+
+# ---------------------------------------------------------------------------
+# Speaker diarization (who spoke when): a separate library on top of the prebuilt
+# sherpa-onnx C API (+ onnxruntime). Gradle downloads those prebuilt libraries and passes
+# their directory in SPRAAKIE_SHERPA_LIB_DIR. Kept apart from libspraakie so that speech
+# recognition and summaries keep working even if this runtime fails to load.
+# ---------------------------------------------------------------------------
+if(NOT SPRAAKIE_SHERPA_LIB_DIR)
+    message(FATAL_ERROR "SPRAAKIE_SHERPA_LIB_DIR is not set (Gradle passes it)")
+endif()
+add_library(sherpa_onnx_c_api SHARED IMPORTED)
+set_target_properties(sherpa_onnx_c_api PROPERTIES
+    IMPORTED_LOCATION ${SPRAAKIE_SHERPA_LIB_DIR}/${ANDROID_ABI}/libsherpa-onnx-c-api.so)
+
+add_library(spraakie-diarize SHARED diarize_jni.cpp jni_strings.cpp)
+target_link_libraries(spraakie-diarize PRIVATE sherpa_onnx_c_api log)
+target_link_options(spraakie-diarize PRIVATE "-Wl,-z,max-page-size=16384")

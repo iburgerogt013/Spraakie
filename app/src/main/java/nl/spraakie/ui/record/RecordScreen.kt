@@ -43,6 +43,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -162,6 +167,13 @@ fun RecordScreen(
                     preview = phase.preview,
                     onCancel = vm::cancel,
                 )
+                is RecordPhase.Diarizing -> ProgressCard(
+                    title = "Sprekers herkennen op je toestel",
+                    progress = phase.progress / 100f,
+                    label = "${phase.progress}%",
+                    preview = "",
+                    onCancel = vm::cancel,
+                )
                 is RecordPhase.Decoding -> ProgressCard(
                     title = "Audio voorbereiden",
                     progress = phase.progress,
@@ -228,6 +240,15 @@ fun RecordScreen(
             }
 
             Spacer(Modifier.height(28.dp))
+            if (state.phase == RecordPhase.Idle) {
+                SpeakersCard(
+                    state = state,
+                    onToggle = vm::setDiarize,
+                    onCount = vm::setSpeakerCount,
+                    onOpenModels = onOpenModels,
+                )
+                Spacer(Modifier.height(12.dp))
+            }
             EngineInfo(state)
             Spacer(Modifier.height(16.dp))
         }
@@ -239,6 +260,7 @@ private fun headerFor(state: RecordUiState): Pair<String, String> = when (state.
         if (state.paused) "Gepauzeerd" else "Opname loopt · tik op stop om te transcriberen"
     is RecordPhase.Transcribing -> "Even geduld…" to "Je opname wordt omgezet naar tekst, zonder internet."
     is RecordPhase.Decoding -> "Bestand inlezen…" to "Het audiobestand wordt op je toestel gedecodeerd."
+    is RecordPhase.Diarizing -> "Bijna klaar…" to "Spraakie zoekt uit wie wat zei, zonder internet."
     RecordPhase.Idle -> "Wat wil je vastleggen?" to "Tik op de microfoon en begin met praten."
 }
 
@@ -334,11 +356,87 @@ private fun EngineInfo(state: RecordUiState) {
                     listOfNotNull(
                         state.speechModel?.name ?: "Geen spraakmodel",
                         SettingsRepository.languageName(state.settings.language),
+                        "sprekers aan".takeIf { state.settings.diarize && state.speakerModelReady },
                         "${state.threads} rekenkernen",
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+/** Switch for speaker recognition, with the expected number of speakers when it is on. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SpeakersCard(
+    state: RecordUiState,
+    onToggle: (Boolean) -> Unit,
+    onCount: (Int) -> Unit,
+    onOpenModels: () -> Unit,
+) {
+    val on = state.settings.diarize && state.speakerModelReady
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.RecordVoiceOver, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.size(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Sprekers herkennen", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        when {
+                            !state.speakerModelReady -> "Download eerst het sprekermodel."
+                            on -> "Spreker 1, Spreker 2, … in de tekst"
+                            else -> "Voor gesprekken en vergaderingen"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (state.speakerModelReady) {
+                    Switch(checked = on, onCheckedChange = onToggle)
+                } else {
+                    TextButton(onClick = onOpenModels) { Text("Modellen") }
+                }
+            }
+            AnimatedVisibility(on) {
+                Column {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Aantal sprekers",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    val options = listOf(0, 2, 3, 4, 5, 6)
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        options.forEachIndexed { i, n ->
+                            SegmentedButton(
+                                selected = state.settings.speakerCount == n,
+                                onClick = { onCount(n) },
+                                shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                                colors = SegmentedButtonDefaults.colors(
+                                    activeContainerColor = MaterialTheme.colorScheme.primary,
+                                    activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                                icon = {},
+                                label = { Text(if (n == 0) "Auto" else "$n", maxLines = 1) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (state.settings.speakerCount == 0) "Weet je hoeveel mensen er praten? Kies het aantal, dan gaat het beter."
+                        else "Spraakie verdeelt de tekst over ${state.settings.speakerCount} sprekers.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

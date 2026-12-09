@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
@@ -114,22 +115,36 @@ fun ModelsScreen(container: AppContainer, onLocalClick: () -> Unit) {
             item { IntroCard(freeBytes) }
 
             ModelKind.entries.forEach { kind ->
-                val models = (if (kind == ModelKind.SPEECH) nl.spraakie.model.ModelCatalog.speechModels
-                else nl.spraakie.model.ModelCatalog.languageModels) + imported.filter { it.kind == kind }
-                val selectedId = if (kind == ModelKind.SPEECH) settings.speechModelId else settings.languageModelId
+                val models = nl.spraakie.model.ModelCatalog.byKind(kind) + imported.filter { it.kind == kind }
+                val selectedId = when (kind) {
+                    ModelKind.SPEECH -> settings.speechModelId
+                    ModelKind.LANGUAGE -> settings.languageModelId
+                    ModelKind.SPEAKER -> null // a single model: in use as soon as it is installed
+                }
                 item(key = "header-$kind") {
                     SectionHeader(
-                        icon = if (kind == ModelKind.SPEECH) Icons.Rounded.GraphicEq else Icons.Rounded.AutoAwesome,
-                        title = if (kind == ModelKind.SPEECH) "Spraakherkenning" else "Samenvatten",
-                        subtitle = if (kind == ModelKind.SPEECH) "Whisper zet je stem om in tekst."
-                        else "Een taalmodel maakt de samenvattingen. Optioneel: zonder model werkt de basismethode.",
+                        icon = when (kind) {
+                            ModelKind.SPEECH -> Icons.Rounded.GraphicEq
+                            ModelKind.LANGUAGE -> Icons.Rounded.AutoAwesome
+                            ModelKind.SPEAKER -> Icons.Rounded.RecordVoiceOver
+                        },
+                        title = when (kind) {
+                            ModelKind.SPEECH -> "Spraakherkenning"
+                            ModelKind.LANGUAGE -> "Samenvatten"
+                            ModelKind.SPEAKER -> "Sprekers"
+                        },
+                        subtitle = when (kind) {
+                            ModelKind.SPEECH -> "Whisper zet je stem om in tekst."
+                            ModelKind.LANGUAGE -> "Een taalmodel maakt de samenvattingen. Optioneel: zonder model werkt de basismethode."
+                            ModelKind.SPEAKER -> "Optioneel: herkent wie er praat in gesprekken en vergaderingen."
+                        },
                     )
                 }
                 items(models, key = { it.id }) { spec ->
                     ModelCard(
                         spec = spec,
                         state = states[spec.id] ?: ModelState.NotInstalled,
-                        selected = spec.id == selectedId,
+                        selected = selectedId == null || spec.id == selectedId,
                         freeBytes = freeBytes,
                         onDownload = { container.models.download(spec) },
                         onCancel = { container.models.cancelDownload(spec) },
@@ -137,7 +152,7 @@ fun ModelsScreen(container: AppContainer, onLocalClick: () -> Unit) {
                         onDelete = { toDelete = spec },
                     )
                 }
-                item(key = "import-$kind") {
+                if (kind != ModelKind.SPEAKER) item(key = "import-$kind") {
                     OutlinedButton(
                         onClick = {
                             importKind = kind
@@ -164,7 +179,11 @@ fun ModelsScreen(container: AppContainer, onLocalClick: () -> Unit) {
                 TextButton(onClick = {
                     toDelete = null
                     scope.launch {
-                        if (spec.kind == ModelKind.SPEECH) container.whisper.release() else container.llama.release()
+                        when (spec.kind) {
+                            ModelKind.SPEECH -> container.whisper.release()
+                            ModelKind.LANGUAGE -> container.llama.release()
+                            ModelKind.SPEAKER -> Unit // loaded only while a recording is processed
+                        }
                         container.models.delete(spec)
                     }
                 }) { Text("Verwijderen") }
@@ -265,7 +284,7 @@ private fun ModelCard(
             Text(spec.description, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(end = 8.dp))
             Spacer(Modifier.height(4.dp))
             Text(
-                listOfNotNull(Formatter.formatShortFileSize(context, spec.sizeBytes), spec.source, spec.license).joinToString(" · "),
+                listOfNotNull(Formatter.formatShortFileSize(context, spec.totalBytes), spec.source, spec.license).joinToString(" · "),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -276,7 +295,7 @@ private fun ModelCard(
                         Text(state.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         Spacer(Modifier.height(6.dp))
                     }
-                    val enoughSpace = freeBytes <= 0 || spec.sizeBytes < freeBytes
+                    val enoughSpace = freeBytes <= 0 || spec.totalBytes < freeBytes
                     if (spec.url != null) {
                         FilledTonalButton(onClick = onDownload, enabled = enoughSpace) {
                             Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
@@ -311,7 +330,11 @@ private fun ModelCard(
                 }
                 is ModelState.Installed -> Row(verticalAlignment = Alignment.CenterVertically) {
                     if (active) {
-                        Text("In gebruik", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            if (spec.kind == ModelKind.SPEAKER) "Klaar · zet aan bij Opnemen" else "In gebruik",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                     } else {
                         FilledTonalButton(onClick = onSelect) { Text("Gebruiken") }
                     }

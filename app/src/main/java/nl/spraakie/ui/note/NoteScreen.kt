@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Timer
@@ -78,6 +79,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import nl.spraakie.speakers.SpeakerText
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import nl.spraakie.AppContainer
@@ -160,7 +162,7 @@ fun NoteScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item { NoteHeader(note) }
-            item { TranscriptCard(note, onSave = vm::updateTranscript) }
+            item { TranscriptCard(note, onSave = vm::updateTranscript, onRenameSpeaker = vm::renameSpeaker) }
             item {
                 SummarizeCard(
                     state = state,
@@ -227,6 +229,9 @@ private fun NoteHeader(note: Note) {
             if (note.durationMs > 0) MetaPill(Icons.Rounded.Timer, formatDuration(note.durationMs))
             note.language?.let { MetaPill(Icons.Rounded.Language, SettingsRepository.languageName(it)) }
             note.speechModel?.let { MetaPill(Icons.Rounded.GraphicEq, it) }
+            if (note.speakers.isNotEmpty()) {
+                MetaPill(Icons.Rounded.RecordVoiceOver, if (note.speakers.size == 1) "1 spreker" else "${note.speakers.size} sprekers")
+            }
         }
     }
 }
@@ -243,9 +248,10 @@ private fun MetaPill(icon: ImageVector, text: String) {
 }
 
 @Composable
-private fun TranscriptCard(note: Note, onSave: (String) -> Unit) {
+private fun TranscriptCard(note: Note, onSave: (String) -> Unit, onRenameSpeaker: (Int, String) -> Unit) {
     val context = LocalContext.current
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var renaming by rememberSaveable { mutableStateOf<Int?>(null) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable(note.id) { mutableStateOf(note.transcript) }
 
@@ -274,6 +280,16 @@ private fun TranscriptCard(note: Note, onSave: (String) -> Unit) {
                         TextButton(onClick = { editing = false }) { Text("Annuleren") }
                         TextButton(onClick = { onSave(draft); editing = false }) { Text("Opslaan") }
                     }
+                } else if (note.speakers.isNotEmpty()) {
+                    val paragraphs = SpeakerText.parse(note.transcript, note.speakers)
+                    SpeakerChips(note.speakers, onRename = { renaming = it })
+                    Spacer(Modifier.height(14.dp))
+                    SpeakerParagraphs(paragraphs, note.speakers, if (expanded) Int.MAX_VALUE else 3)
+                    if (paragraphs.size > 3 || note.transcript.length > 600) {
+                        TextButton(onClick = { expanded = !expanded }, modifier = Modifier.align(Alignment.End)) {
+                            Text(if (expanded) "Minder tonen" else "Alles tonen")
+                        }
+                    }
                 } else {
                     Text(
                         note.transcript,
@@ -288,6 +304,16 @@ private fun TranscriptCard(note: Note, onSave: (String) -> Unit) {
                     }
                 }
             }
+        }
+    }
+    renaming?.let { index ->
+        if (index in note.speakers.indices) {
+            RenameSpeakerDialog(
+                names = note.speakers,
+                index = index,
+                onDismiss = { renaming = null },
+                onConfirm = { name -> onRenameSpeaker(index, name); renaming = null },
+            )
         }
     }
 }

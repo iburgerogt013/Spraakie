@@ -22,6 +22,7 @@ struct CallbackData {
     jmethodID on_segment = nullptr;
     WhisperHandle * handle = nullptr;
     bool java_failed = false;
+    bool words = false;  // report one "segment" per word, with token timestamps
 };
 
 // Reads raw 16-bit little-endian mono PCM at 16 kHz and converts to float [-1, 1].
@@ -41,24 +42,59 @@ bool read_pcm16(const std::string & path, std::vector<float> & out) {
     return true;
 }
 
+// Sends one piece of text to Kotlin. Returns false when the Java callback threw.
+bool emit(CallbackData * cb, const std::string & text, int64_t t0_ms, int64_t t1_ms) {
+    jbyteArray bytes = spraakie::to_bytes(cb->env, text);
+    cb->env->CallVoidMethod(cb->callback, cb->on_segment, bytes, (jlong) t0_ms, (jlong) t1_ms);
+    cb->env->DeleteLocalRef(bytes);
+    if (cb->env->ExceptionCheck()) {
+        cb->env->ExceptionDescribe();
+        cb->env->ExceptionClear();
+        cb->java_failed = true;
+        cb->handle->abort = true;
+        return false;
+    }
+    return true;
+}
+
+// Splits a segment into words using token timestamps (for matching words to speakers).
+// A token that starts with a space begins a new word; punctuation sticks to the previous word.
+bool emit_words(CallbackData * cb, whisper_context * ctx, int segment) {
+    const whisper_token eot = whisper_token_eot(ctx);
+    std::string word;
+    int64_t w0 = -1, w1 = -1;
+    const int n_tokens = whisper_full_n_tokens(ctx, segment);
+    for (int j = 0; j < n_tokens; ++j) {
+        const whisper_token_data data = whisper_full_get_token_data(ctx, segment, j);
+        if (data.id >= eot) continue;  // special and timestamp tokens
+        const char * piece = whisper_full_get_token_text(ctx, segment, j);
+        if (piece == nullptr || *piece == '\0') continue;
+        if (piece[0] == ' ' && !word.empty()) {
+            if (!emit(cb, word, w0 * 10, w1 * 10)) return false;
+            word.clear();
+            w0 = -1;
+        }
+        word += piece;
+        if (w0 < 0) w0 = data.t0;
+        w1 = std::max(data.t1, w0);
+    }
+    if (!word.empty()) return emit(cb, word, w0 * 10, w1 * 10);
+    return true;
+}
+
 void on_new_segment(whisper_context * ctx, whisper_state * /*state*/, int n_new, void * user_data) {
     auto * cb = static_cast<CallbackData *>(user_data);
     if (cb->java_failed) return;
     const int n_segments = whisper_full_n_segments(ctx);
     for (int i = std::max(0, n_segments - n_new); i < n_segments; ++i) {
+        if (cb->words) {
+            if (!emit_words(cb, ctx, i)) return;
+            continue;
+        }
         const char * text = whisper_full_get_segment_text(ctx, i);
         const int64_t t0 = whisper_full_get_segment_t0(ctx, i) * 10; // centiseconds -> ms
         const int64_t t1 = whisper_full_get_segment_t1(ctx, i) * 10;
-        jbyteArray bytes = spraakie::to_bytes(cb->env, text ? text : "");
-        cb->env->CallVoidMethod(cb->callback, cb->on_segment, bytes, (jlong) t0, (jlong) t1);
-        cb->env->DeleteLocalRef(bytes);
-        if (cb->env->ExceptionCheck()) {
-            cb->env->ExceptionDescribe();
-            cb->env->ExceptionClear();
-            cb->java_failed = true;
-            cb->handle->abort = true;
-            return;
-        }
+        if (!emit(cb, text ? text : "", t0, t1)) return;
     }
 }
 
@@ -125,7 +161,7 @@ extern "C" JNIEXPORT jint JNICALL
 Java_nl_spraakie_engine_WhisperNative_nativeTranscribe(
         JNIEnv * env, jobject /*thiz*/,
         jlong ptr, jstring pcm_path, jstring language, jint n_threads, jboolean beam_search,
-        jobject callback) {
+        jboolean word_timestamps, jobject callback) {
     auto * handle = reinterpret_cast<WhisperHandle *>(ptr);
     if (handle == nullptr || handle->ctx == nullptr) {
         return -1;
@@ -151,6 +187,7 @@ Java_nl_spraakie_engine_WhisperNative_nativeTranscribe(
     cb.on_progress = env->GetMethodID(cb_class, "onProgress", "(I)V");
     cb.on_segment = env->GetMethodID(cb_class, "onSegment", "([BJJ)V");
     cb.handle = handle;
+    cb.words = word_timestamps;
     env->DeleteLocalRef(cb_class);
     if (cb.on_progress == nullptr || cb.on_segment == nullptr) {
         return -3;
@@ -168,6 +205,7 @@ Java_nl_spraakie_engine_WhisperNative_nativeTranscribe(
     params.print_timestamps = false;
     params.no_timestamps = false;
     params.suppress_blank = true;
+    params.token_timestamps = word_timestamps;
     if (beam_search) {
         params.beam_search.beam_size = 5;
     }

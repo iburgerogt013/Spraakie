@@ -1,6 +1,14 @@
 package nl.spraakie.model
 
-enum class ModelKind { SPEECH, LANGUAGE }
+enum class ModelKind { SPEECH, LANGUAGE, SPEAKER }
+
+/** An extra file that is downloaded together with a model (e.g. a second network). */
+data class ModelPart(
+    val fileName: String,
+    val url: String,
+    val sizeBytes: Long,
+    val sha256: String,
+)
 
 /**
  * A model the app can use. Catalog models are downloaded once from Hugging Face and verified
@@ -23,7 +31,12 @@ data class ModelSpec(
     /** Text appended after the assistant turn starts, e.g. to switch off "thinking". */
     val assistantPrefix: String = "",
     val imported: Boolean = false,
-)
+    /** Extra files that belong to this model; it is installed only when all of them are present. */
+    val parts: List<ModelPart> = emptyList(),
+) {
+    /** Download size of the model including its extra parts. */
+    val totalBytes: Long get() = sizeBytes + parts.sumOf { it.sizeBytes }
+}
 
 object ModelCatalog {
     private const val WHISPER = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"
@@ -137,9 +150,45 @@ object ModelCatalog {
         ),
     )
 
-    val all: List<ModelSpec> = speechModels + languageModels
+    private const val SHERPA = "https://huggingface.co/csukuangfj/"
 
-    fun byKind(kind: ModelKind) = if (kind == ModelKind.SPEECH) speechModels else languageModels
+    /**
+     * Speaker diarization ("who spoke when"): pyannote segmentation 3.0 finds the speech turns,
+     * NVIDIA NeMo TitaNet Small turns each turn into a voice fingerprint. Both via sherpa-onnx.
+     * Chosen after testing on Dutch, English and Chinese multi-speaker recordings.
+     */
+    val speakerModels = listOf(
+        ModelSpec(
+            id = "speakers-titanet-small",
+            kind = ModelKind.SPEAKER,
+            name = "Sprekerherkenning",
+            description = "Herkent wie er praat en zet Spreker 1, Spreker 2, … in de tekst. Werkt in elke taal.",
+            fileName = "nemo_en_titanet_small.onnx",
+            sizeBytes = 40_257_283,
+            url = SHERPA + "speaker-embedding-models/resolve/main/nemo_en_titanet_small.onnx",
+            sha256 = "ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e",
+            source = "pyannote segmentation 3.0 en NVIDIA NeMo TitaNet Small via sherpa-onnx",
+            license = "MIT en CC BY 4.0",
+            parts = listOf(
+                ModelPart(
+                    fileName = "pyannote-segmentation-3.0-int8.onnx",
+                    url = SHERPA + "sherpa-onnx-pyannote-segmentation-3-0/resolve/main/model.int8.onnx",
+                    sizeBytes = 1_540_506,
+                    sha256 = "d582f4b4c6b48205de7e0643c57df0df5615a3c176189be3fc461e9d18827b5d",
+                ),
+            ),
+        ),
+    )
+
+    val all: List<ModelSpec> = speechModels + languageModels + speakerModels
+
+    fun byKind(kind: ModelKind) = when (kind) {
+        ModelKind.SPEECH -> speechModels
+        ModelKind.LANGUAGE -> languageModels
+        ModelKind.SPEAKER -> speakerModels
+    }
+
+    val speakerModelId = "speakers-titanet-small"
 
     val defaultSpeechModelId = "whisper-small"
     val defaultLanguageModelId = "gemma-3-1b"

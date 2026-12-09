@@ -69,7 +69,7 @@ import nl.spraakie.engine.NativeRuntime
 import nl.spraakie.ui.components.SpraakieTopBar
 import nl.spraakie.ui.theme.LocalSpraakieColors
 
-private data class EngineInfo(val whisper: String, val llama: String, val cpu: String)
+private data class EngineInfo(val whisper: String, val llama: String, val cpu: String, val sherpa: String? = null)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,7 +82,12 @@ fun AboutScreen(container: AppContainer, onLocalClick: () -> Unit) {
         engine = withContext(Dispatchers.IO) {
             runCatching {
                 NativeRuntime.ensureLoaded(context)
-                EngineInfo(NativeRuntime.whisperVersion(), NativeRuntime.llamaVersion(), NativeRuntime.systemInfo())
+                EngineInfo(
+                    NativeRuntime.whisperVersion(),
+                    NativeRuntime.llamaVersion(),
+                    NativeRuntime.systemInfo(),
+                    container.diarizer.version(),
+                )
             }.getOrElse { EngineInfo("?", "?", it.message ?: "") }
         }
     }
@@ -135,7 +140,8 @@ fun AboutScreen(container: AppContainer, onLocalClick: () -> Unit) {
             TechnicalCard(engine)
 
             Text(
-                "Spraakie gebruikt whisper.cpp en llama.cpp (MIT-licentie). Modellen vallen onder hun eigen licentie; " +
+                "Spraakie gebruikt whisper.cpp en llama.cpp (MIT-licentie) en sherpa-onnx met ONNX Runtime (Apache 2.0 en MIT). " +
+                    "Modellen vallen onder hun eigen licentie; " +
                     "die staat bij elk model op het tabblad Modellen.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -273,6 +279,14 @@ private fun TechnicalCard(engine: EngineInfo?) {
             TechRow("App-versie", "${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
             TechRow("Spraakherkenning", "whisper.cpp ${engine?.whisper ?: "…"}")
             TechRow("Taalmodellen", "llama.cpp ${engine?.llama ?: "…"}")
+            TechRow(
+                "Sprekerherkenning",
+                when {
+                    engine == null -> "sherpa-onnx …"
+                    engine.sherpa == null -> "niet beschikbaar"
+                    else -> "sherpa-onnx ${engine.sherpa}"
+                },
+            )
             TechRow("Toestel", "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}")
             ListItem(
                 headlineContent = { Text("Processorfuncties") },
