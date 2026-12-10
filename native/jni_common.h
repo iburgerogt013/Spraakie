@@ -44,6 +44,10 @@ bool gpu_available();
 // the first dedicated GPU if there is one, else the first integrated GPU. -1 when there is none.
 int whisper_gpu_index();
 
+// Sets up the GPU device whisper will use (by that index) before a model is loaded on it; see
+// jni_common.cpp (works around a crash in ggml's OpenCL backend).
+void prepare_whisper_gpu(int index);
+
 // True when whisper loaded a Core ML encoder (Neural Engine) since the last call; resets the flag.
 bool take_coreml_loaded();
 

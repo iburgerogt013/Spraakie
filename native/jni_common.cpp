@@ -325,6 +325,28 @@ int whisper_gpu_index() {
     return integrated;
 }
 
+void prepare_whisper_gpu(int index) {
+    // ggml's OpenCL backend sets up its device on first use, but reads that setup when whisper asks
+    // for the buffer alignment while loading a model, before anything has used it: a crash (null
+    // pointer) on Adreno GPUs. llama.cpp asks the device which operations it supports first, which
+    // sets it up; do the same for the device whisper will use.
+    int n = 0;
+    for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
+        ggml_backend_dev_t dev = ggml_backend_dev_get(i);
+        const auto t = ggml_backend_dev_type(dev);
+        if (t != GGML_BACKEND_DEVICE_TYPE_GPU && t != GGML_BACKEND_DEVICE_TYPE_IGPU) continue;
+        if (n++ != index) continue;
+        ggml_init_params params = { /*.mem_size =*/ 4 * ggml_tensor_overhead(), /*.mem_buffer =*/ nullptr, /*.no_alloc =*/ true };
+        ggml_context * ctx = ggml_init(params);
+        if (ctx == nullptr) return;
+        ggml_tensor * a = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 16);
+        ggml_tensor * b = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 16);
+        ggml_backend_dev_supports_op(dev, ggml_add(ctx, a, b));
+        ggml_free(ctx);
+        return;
+    }
+}
+
 } // namespace spraakie
 
 static std::atomic<bool> g_initialized{false};

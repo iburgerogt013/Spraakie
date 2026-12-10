@@ -170,6 +170,7 @@ Java_nl_spraakie_engine_WhisperNative_nativeLoad(JNIEnv * env, jobject /*thiz*/,
     const int gpu = use_gpu ? spraakie::whisper_gpu_index() : -1;
     cparams.use_gpu = gpu >= 0;
     cparams.gpu_device = std::max(gpu, 0);
+    if (cparams.use_gpu) spraakie::prepare_whisper_gpu(gpu);
 
     spraakie::take_coreml_loaded();
     whisper_context * ctx = init_context(path, cparams);
