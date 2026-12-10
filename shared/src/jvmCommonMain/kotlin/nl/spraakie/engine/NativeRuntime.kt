@@ -38,7 +38,7 @@ object NativeRuntime {
     var gpuBackendsLoaded = false
         private set
 
-    /** Decides at load time whether the NPU backend (Snapdragon phones) is loaded. Set by the app. */
+    /** Decides at load time whether the NPU backend (Snapdragon phones, Intel Core Ultra) is loaded. Set by the app. */
     @Volatile
     var npuAllowed: () -> Boolean = { true }
 
@@ -92,17 +92,22 @@ object NativeRuntime {
         return nativeHasHexagon()
     }
 
-    /**
-     * The NPU in use for summaries, e.g. "Qualcomm Hexagon (HTP0)"; null when there is none or the
-     * NPU is off. The first call opens a session on the NPU, so call it off the main thread.
-     */
-    fun npu(): String? = npuGuard.watchOrRun(npuBackendsLoaded, prove = false) { nativeNpuDevice() }.takeIf { it.isNotBlank() }?.let { line ->
-        val (name, description) = (line.split('\t') + "").take(2)
-        "Qualcomm ${description.ifBlank { "NPU" }} ($name)"
+    /** Whether this build can use the NPU of Intel Core Ultra processors (x64 Windows and Linux). */
+    fun hasOpenVino(platform: Platform): Boolean {
+        ensureLoaded(platform)
+        return nativeHasOpenVino()
     }
+
+    /**
+     * The NPU in use for summaries, e.g. "Qualcomm Hexagon (HTP0)" or "Intel(R) AI Boost (OpenVINO)";
+     * null when there is none or the NPU is off. The first call opens a session on the NPU, so call
+     * it off the main thread.
+     */
+    fun npu(): String? = npuGuard.watchOrRun(npuBackendsLoaded, prove = false) { nativeNpuDevice() }.takeIf { it.isNotBlank() }
 
     private external fun nativeHasCoreMl(): Boolean
     private external fun nativeHasHexagon(): Boolean
+    private external fun nativeHasOpenVino(): Boolean
     private external fun nativeNpuDevice(): String
     private external fun nativeInit(nativeLibDir: String, loadGpu: Boolean, loadNpu: Boolean, npuProgramDir: String?)
     private external fun nativeGpuDevices(): String

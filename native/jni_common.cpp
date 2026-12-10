@@ -106,11 +106,84 @@ static void load_backend(const std::string & dir, const char * name) {
     }
 }
 
-// The Hexagon NPU registers itself as a GPU-type device; Spraakie treats it separately.
-static bool is_npu(ggml_backend_dev_t dev) {
+// Sets an environment variable that the backends read with getenv (on Windows the C runtime keeps
+// its own copy of the environment, which SetEnvironmentVariable does not update).
+static void set_env(const char * name, const std::string & value) {
+#ifdef _WIN32
+    _putenv_s(name, value.c_str());
+#else
+    setenv(name, value.c_str(), 1);
+#endif
+}
+
+static const char * reg_name(ggml_backend_dev_t dev) {
     ggml_backend_reg_t reg = ggml_backend_dev_backend_reg(dev);
     const char * name = reg != nullptr ? ggml_backend_reg_name(reg) : nullptr;
-    return name != nullptr && std::strcmp(name, "HTP") == 0;
+    return name != nullptr ? name : "";
+}
+
+// The NPU backends register their devices as GPU-type devices; Spraakie treats them separately.
+// Hexagon (Snapdragon phones): "HTP". OpenVINO (Intel Core Ultra): "OPENVINO", which also lists the
+// processor and the GPU for discovery; only the selected device (the NPU) has the GPU type.
+static bool is_hexagon(ggml_backend_dev_t dev) { return std::strcmp(reg_name(dev), "HTP") == 0; }
+static bool is_openvino(ggml_backend_dev_t dev) { return std::strcmp(reg_name(dev), "OPENVINO") == 0; }
+
+static bool is_npu(ggml_backend_dev_t dev) {
+    return is_hexagon(dev) || is_openvino(dev);
+}
+
+// Whether OpenVINO (bundled with the desktop app for x64 Windows and Linux) finds an Intel NPU with a
+// working driver. Asked through OpenVINO's C API before ggml-openvino is loaded: that backend stops
+// the process when the requested device is missing.
+static bool openvino_has_npu(const std::string & dir) {
+    namespace fs = std::filesystem;
+    fs::path lib;
+    std::error_code ec;
+    for (const auto & entry : fs::directory_iterator(fs::u8path(dir), ec)) {
+        const std::string name = entry.path().filename().u8string();
+#ifdef _WIN32
+        if (name == "openvino_c.dll") lib = entry.path();
+#else
+        if (name.rfind("libopenvino_c.so", 0) == 0) lib = entry.path();
+#endif
+    }
+    if (lib.empty()) return false;
+    struct devices_t { char ** devices; size_t size; };
+    using create_fn = int (*)(void **);
+    using get_fn = int (*)(const void *, devices_t *);
+    using free_devices_fn = void (*)(devices_t *);
+    using free_core_fn = void (*)(void *);
+#ifdef _WIN32
+    void * h = (void *) LoadLibraryW(lib.wstring().c_str());
+    auto sym = [h](const char * n) { return (void *) GetProcAddress((HMODULE) h, n); };
+#else
+    void * h = dlopen(lib.string().c_str(), RTLD_NOW | RTLD_LOCAL);
+    auto sym = [h](const char * n) { return dlsym(h, n); };
+#endif
+    if (h == nullptr) {
+        LOGW("OpenVINO: could not load %s", lib.u8string().c_str());
+        return false;
+    }
+    auto create = (create_fn) sym("ov_core_create");
+    auto get = (get_fn) sym("ov_core_get_available_devices");
+    auto free_devices = (free_devices_fn) sym("ov_available_devices_free");
+    auto free_core = (free_core_fn) sym("ov_core_free");
+    if (!create || !get || !free_devices || !free_core) return false;
+    // OpenVINO stays loaded (ggml-openvino uses it next); the core made here is only for the question.
+    bool npu = false;
+    void * core = nullptr;
+    if (create(&core) == 0 && core != nullptr) {
+        devices_t list{nullptr, 0};
+        if (get(core, &list) == 0) {
+            for (size_t i = 0; i < list.size; ++i) {
+                LOGI("OpenVINO device: %s", list.devices[i]);
+                if (std::strcmp(list.devices[i], "NPU") == 0) npu = true;
+            }
+            free_devices(&list);
+        }
+        free_core(core);
+    }
+    return npu;
 }
 
 static bool is_gpu(ggml_backend_dev_t dev) {
@@ -141,6 +214,7 @@ ggml_backend_dev_t npu_device() {
         for (size_t i = 0; i < ggml_backend_dev_count() && usable == nullptr; ++i) {
             ggml_backend_dev_t dev = ggml_backend_dev_get(i);
             if (!is_npu(dev)) continue;
+            if (is_openvino(dev) && ggml_backend_dev_type(dev) != GGML_BACKEND_DEVICE_TYPE_GPU) continue;
             try {
                 ggml_backend_t backend = ggml_backend_dev_init(dev, nullptr);
                 if (backend != nullptr) {
@@ -195,6 +269,10 @@ Java_nl_spraakie_engine_NativeRuntime_nativeInit(JNIEnv * env, jobject /*thiz*/,
     whisper_log_set(spraakie::whisper_log_callback, nullptr);
 
     const std::string dir = spraakie::to_utf8(env, native_lib_dir);
+#ifdef _WIN32
+    // Backends loaded from here find the libraries they need (OpenVINO, OpenCL) next to themselves.
+    SetDllDirectoryW(std::filesystem::u8path(dir).wstring().c_str());
+#endif
     // Only what is switched on is loaded, so a broken GPU or NPU driver cannot affect the app otherwise.
     spraakie::load_cpu_backend_only(dir);
     if (load_gpu) {
@@ -203,16 +281,18 @@ Java_nl_spraakie_engine_NativeRuntime_nativeInit(JNIEnv * env, jobject /*thiz*/,
         }
     }
     if (load_npu) {
-        // Where the NPU driver finds the programs that run on the NPU itself (Android: app files).
+        // Android: where the NPU driver finds the programs that run on the NPU itself (app files).
+        // Desktop: where OpenVINO keeps the compiled NPU programs, so only the first use is slow.
         const std::string programs = npu_program_dir != nullptr ? spraakie::to_utf8(env, npu_program_dir) : "";
         if (!programs.empty()) {
-#ifdef _WIN32
-            SetEnvironmentVariableA("GGML_HEXAGON_LIBHTP_DIR", programs.c_str());
-#else
-            setenv("GGML_HEXAGON_LIBHTP_DIR", programs.c_str(), 1);
-#endif
+            spraakie::set_env("GGML_HEXAGON_LIBHTP_DIR", programs);
+            spraakie::set_env("GGML_OPENVINO_CACHE_DIR", programs);
         }
         spraakie::load_backend(dir, "ggml-hexagon");
+        if (spraakie::openvino_has_npu(dir)) {
+            spraakie::set_env("GGML_OPENVINO_DEVICE", "NPU");
+            spraakie::load_backend(dir, "ggml-openvino");
+        }
     }
     llama_backend_init();
 
@@ -242,13 +322,31 @@ Java_nl_spraakie_engine_NativeRuntime_nativeHasHexagon(JNIEnv * /*env*/, jobject
 #endif
 }
 
-// The NPU Spraakie can use (opens a first session on it): "name<TAB>description", or "" when none.
+// Whether this build can use the NPU of Intel Core Ultra processors (OpenVINO, x64 Windows and Linux).
+extern "C" JNIEXPORT jboolean JNICALL
+Java_nl_spraakie_engine_NativeRuntime_nativeHasOpenVino(JNIEnv * /*env*/, jobject /*thiz*/) {
+#ifdef SPRAAKIE_OPENVINO
+    return JNI_TRUE;
+#else
+    return JNI_FALSE;
+#endif
+}
+
+// The NPU Spraakie can use (opens a first session on it), as shown to the user, e.g.
+// "Qualcomm Hexagon (HTP0)" or "Intel(R) AI Boost (OpenVINO)"; "" when none.
 extern "C" JNIEXPORT jstring JNICALL
 Java_nl_spraakie_engine_NativeRuntime_nativeNpuDevice(JNIEnv * env, jobject /*thiz*/) {
     ggml_backend_dev_t dev = spraakie::npu_device();
     std::string out;
-    if (dev != nullptr) {
-        out = std::string(ggml_backend_dev_name(dev)) + "\t" + ggml_backend_dev_description(dev);
+    if (dev != nullptr && spraakie::is_hexagon(dev)) {
+        const std::string description = ggml_backend_dev_description(dev);
+        out = "Qualcomm " + (description.empty() ? std::string("NPU") : description) + " (" + ggml_backend_dev_name(dev) + ")";
+    } else if (dev != nullptr) {
+        // "GGML_OPENVINO_DEVICE=NPU (selected) - Intel(R) AI Boost": the part after " - " is the NPU.
+        std::string description = ggml_backend_dev_description(dev);
+        const size_t dash = description.find(" - ");
+        description = dash != std::string::npos ? description.substr(dash + 3) : std::string("Intel NPU");
+        out = description + " (OpenVINO)";
     }
     return env->NewStringUTF(out.c_str());
 }

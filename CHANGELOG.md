@@ -1,5 +1,18 @@
 # Wijzigingen
 
+## 2.3.0 – 10 december 2026
+
+### Nieuw: samenvatten met de NPU
+- **Android-telefoons met Snapdragon 8 Gen 2 of nieuwer**: samenvatten kan nu op de Hexagon-NPU.
+- **Windows- en Linux-computers met Intel Core Ultra**: samenvatten kan nu op de NPU (Intel AI Boost), via
+  OpenVINO. Het NPU-stuurprogramma van Intel moet geïnstalleerd zijn. De eerste keer per model duurt het
+  laden langer; daarna gaat het sneller, omdat het voorbereide model bewaard blijft.
+- Staat standaard aan: **Over → Instellingen → Versnelling met de NPU**. Bij **Over → Techniek** zie je welke
+  NPU Spraakie gebruikt.
+- Lukt een samenvatting niet op de NPU (bijvoorbeeld bij Qwen 3.5, dat de NPU-driver niet aankan), dan maakt
+  Spraakie hem meteen op de GPU of de processor. Loopt Spraakie vast tijdens het gebruik van de NPU, dan gaat
+  die bij de volgende start vanzelf uit. Ook op de NPU gaat er niets naar internet.
+
 ## 2.2.0 – 10 december 2026
 
 ### Nieuw: de Neural Engine op een Mac met Apple-chip

@@ -16,8 +16,9 @@ sealed interface GenerationResult {
 
 /**
  * On-device text generation with llama.cpp. One model is kept in memory at a time.
- * [useNpu] and [useGpu] are asked before each model load: the NPU (Snapdragon phones) is tried
- * first, then the GPU, then the processor.
+ * [useNpu] and [useGpu] are asked before each model load: the NPU (Snapdragon phones, Intel Core
+ * Ultra) is tried first, then the GPU, then the processor. When generating fails on the NPU, the work
+ * is done again without it, and the NPU is skipped until the app restarts.
  */
 class LlamaEngine(
     private val platform: Platform,
@@ -36,6 +37,11 @@ class LlamaEngine(
     var onNpu: Boolean = false
         private set
 
+    /** A generation failed on the NPU in this process: the NPU is skipped from then on. */
+    @Volatile
+    var npuFailed: Boolean = false
+        private set
+
     private val mutex = Mutex()
     private var handle = 0L
     private var loadedKey: String? = null
@@ -45,11 +51,17 @@ class LlamaEngine(
         mutex.withLock {
             NativeRuntime.ensureLoaded(platform)
             val gpu = useGpu()
-            val npu = useNpu() && NativeRuntime.npuBackendsLoaded
+            val npu = useNpu() && NativeRuntime.npuBackendsLoaded && !npuFailed
             guard.watchOrRun(gpu) {
                 npuGuard.watchOrRun(npu) {
                     val h = withContext(Dispatchers.IO) { ensureModel(model, contextSize, threads, gpu, npu) }
-                    if (h == null) null else block(Session(h))
+                        ?: return@watchOrRun null
+                    val session = Session(h)
+                    val result = block(session)
+                    if (!(session.failed && onNpu)) return@watchOrRun result
+                    npuFailed = true
+                    val again = withContext(Dispatchers.IO) { ensureModel(model, contextSize, threads, gpu, false) }
+                    if (again == null) result else block(Session(again))
                 }
             }
         }
@@ -78,6 +90,10 @@ class LlamaEngine(
     }
 
     class Session internal constructor(private val handle: Long) {
+        /** Whether a generation failed (not cancelled) in this session. */
+        internal var failed = false
+            private set
+
         val contextSize: Int get() = LlamaNative.nativeContextSize(handle)
         val description: String get() = LlamaNative.nativeDescription(handle)
 
@@ -110,7 +126,7 @@ class LlamaEngine(
                 rc == 0 -> GenerationResult.Success(out.toString(), tokens, if (seconds > 0) tokens / seconds else 0.0)
                 rc == 1 -> GenerationResult.Cancelled(out.toString())
                 rc == 3 -> GenerationResult.PromptTooLong
-                else -> GenerationResult.Failed("Samenvatten mislukt (code $rc).")
+                else -> GenerationResult.Failed("Samenvatten mislukt (code $rc).").also { failed = true }
             }
         }
     }

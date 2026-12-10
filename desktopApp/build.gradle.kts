@@ -55,6 +55,20 @@ val sherpaPackages = mapOf(
     "macos-arm64" to SherpaPackage("osx-universal2-shared", "b1bc569a86bedb086561a3545eade4516387938b76c5ad28bbff092e61812e2a"),
 )
 
+// OpenVINO runtime for the NPU of Intel Core Ultra processors (x64 Windows and Linux), taken from the
+// openvino package on PyPI: it holds the libraries, headers and CMake files needed to build against it.
+data class OpenVinoWheel(val url: String, val sha256: String)
+val openVinoWheels = mapOf(
+    "linux-x64" to OpenVinoWheel(
+        "https://files.pythonhosted.org/packages/f3/ff/3a5d14755dd0ff549544f1119981d47d4bf1f26a7dac54f79be0b1c4a283/openvino-2026.5.1-23908-cp312-cp312-manylinux_2_28_x86_64.whl",
+        "e5861b1d6cc8ad199fe47700a5fe30b181d33363c8ad01663ee76f414b558d00",
+    ),
+    "windows-x64" to OpenVinoWheel(
+        "https://files.pythonhosted.org/packages/ae/4f/8f8da7581d2e96dff8f372cc5fc452799a407789e7a0922abf4e702a2896/openvino-2026.5.1-23908-cp312-cp312-win_amd64.whl",
+        "4820625a8b4e1070738ada559b0007200e6942fd73694102cef897397a1aa969",
+    ),
+)
+
 abstract class BuildDesktopNative : DefaultTask() {
     @get:Input abstract val platformId: Property<String>
     @get:Input abstract val sherpaVersion: Property<String>
@@ -62,6 +76,9 @@ abstract class BuildDesktopNative : DefaultTask() {
     @get:Input abstract val sherpaSha256: Property<String>
     /** Build the GPU backends (Vulkan/OpenCL/Metal); -Pspraakie.gpu=false builds without. */
     @get:Input abstract val gpu: Property<Boolean>
+    /** OpenVINO package (PyPI wheel) for the Intel NPU; unset where there is none (or -Pspraakie.npu=false). */
+    @get:Input @get:Optional abstract val openVinoUrl: Property<String>
+    @get:Input @get:Optional abstract val openVinoSha256: Property<String>
     @get:InputDirectory abstract val sourceDir: DirectoryProperty
     @get:Internal abstract val workDir: DirectoryProperty
     @get:Internal abstract val cacheDir: DirectoryProperty
@@ -73,6 +90,7 @@ abstract class BuildDesktopNative : DefaultTask() {
     @TaskAction
     fun run() {
         val sherpaDir = prepareSherpa()
+        val openVinoDir = if (openVinoUrl.isPresent) prepareOpenVino() else null
         val build = workDir.get().dir("cmake").asFile.apply { mkdirs() }
         val windows = platformId.get().startsWith("windows")
         val configure = mutableListOf(
@@ -80,6 +98,7 @@ abstract class BuildDesktopNative : DefaultTask() {
             "-DCMAKE_BUILD_TYPE=Release", "-DSPRAAKIE_SHERPA_LIB_DIR=${sherpaDir.absolutePath}",
             "-DSPRAAKIE_GPU=${if (gpu.get()) "ON" else "OFF"}",
         )
+        if (openVinoDir != null) configure += "-DOpenVINO_DIR=${File(openVinoDir, "cmake").absolutePath}"
         if (!windows) configure += listOf("-G", "Ninja")
         if (windows) configure += listOf("-A", if (platformId.get().endsWith("arm64")) "ARM64" else "x64")
         // llama.cpp needs Clang for Windows on ARM (MSVC lacks the ARM intrinsics it uses).
@@ -90,12 +109,45 @@ abstract class BuildDesktopNative : DefaultTask() {
         val out = outputDir.get().asFile
         fs.delete { delete(out) }
         out.mkdirs()
-        // OpenCL.dll: the OpenCL loader for the Snapdragon GPU on Windows ARM64.
-        val libPattern = Regex("""^(lib)?(spraakie|spraakie-diarize|llama|ggml.*)\.(so|dylib|dll)$|^OpenCL\.dll$""")
+        // OpenCL.dll / libOpenCL.so: the OpenCL loader (Snapdragon GPU on Windows ARM64; ggml-openvino).
+        val libPattern = Regex("""^(lib)?(spraakie|spraakie-diarize|llama|ggml.*)\.(so|dylib|dll)$|^OpenCL\.dll$|^libOpenCL\.so$""")
         build.walkTopDown().filter { it.isFile && !Files.isSymbolicLink(it.toPath()) && libPattern.matches(it.name) }.forEach { it.copyTo(File(out, it.name), true) }
+        // Of OpenVINO only what the Intel NPU needs: the core, its C API (to find the NPU), the NPU
+        // plugin and TBB. Not the CPU and GPU plugins (ggml has its own), nor the model importers.
+        if (openVinoDir != null && File(out, System.mapLibraryName("ggml-openvino")).exists()) {
+            val openVinoLibs = Regex("""^(lib)?(openvino|openvino_c|openvino_intel_npu_plugin|tbb(12)?)(\.so(\.\d+)?|\.dll)$""")
+            File(openVinoDir, "libs").listFiles().orEmpty().filter { openVinoLibs.matches(it.name) }.forEach { it.copyTo(File(out, it.name), true) }
+        }
         val sherpaLibs = Regex("""^(lib)?(sherpa-onnx-c-api|onnxruntime|onnxruntime_providers_shared)\.(so|dylib|dll)$""")
         sherpaDir.listFiles().orEmpty().filter { sherpaLibs.matches(it.name) }.forEach { it.copyTo(File(out, it.name), true) }
         logger.lifecycle("Native libraries for ${platformId.get()}: ${out.list()?.sorted()}")
+    }
+
+    /** Downloads (once, cached and SHA-256 checked) and unpacks the OpenVINO package; returns its openvino dir. */
+    private fun prepareOpenVino(): File {
+        val url = openVinoUrl.get()
+        val archive = cacheDir.get().file(url.substringAfterLast('/')).asFile
+        if (!archive.exists() || sha256(archive) != openVinoSha256.get()) {
+            archive.parentFile.mkdirs()
+            logger.lifecycle("Downloading $url")
+            val part = File(archive.path + ".part")
+            URI(url).toURL().openStream().use { input -> part.outputStream().use { input.copyTo(it) } }
+            check(sha256(part) == openVinoSha256.get()) { "OpenVINO checksum mismatch for ${archive.name}" }
+            part.renameTo(archive)
+        }
+        val dest = workDir.get().dir("openvino").asFile
+        fs.delete { delete(dest) }
+        fs.copy {
+            from(archives.zipTree(archive))
+            include("openvino/libs/**", "openvino/include/**", "openvino/cmake/**", "openvino/lib/**")
+            into(dest)
+        }
+        return File(dest, "openvino")
+    }
+
+    private fun sha256(f: File): String = MessageDigest.getInstance("SHA-256").let { md ->
+        f.inputStream().use { i -> val b = ByteArray(1 shl 16); while (true) { val n = i.read(b); if (n < 0) break; md.update(b, 0, n) } }
+        md.digest().joinToString("") { "%02x".format(it) }
     }
 
     /** Downloads (once, cached and SHA-256 checked) and unpacks the sherpa-onnx package; returns its lib dir. */
@@ -139,6 +191,11 @@ val buildNative = tasks.register<BuildDesktopNative>("buildNative") {
     sherpaPackage.set(pkg.name)
     sherpaSha256.set(pkg.sha256)
     gpu.set(providers.gradleProperty("spraakie.gpu").map { it.toBoolean() }.orElse(true))
+    val npu = providers.gradleProperty("spraakie.npu").map { it.toBoolean() }.getOrElse(true)
+    openVinoWheels[hostPlatformId]?.takeIf { npu }?.let {
+        openVinoUrl.set(it.url)
+        openVinoSha256.set(it.sha256)
+    }
     sourceDir.set(rootProject.layout.projectDirectory.dir("native"))
     // SPRAAKIE_NATIVE_DIR: a short build folder for Windows, where the deep folders of the Vulkan
     // shader generator would otherwise pass the 260-character path limit of MSBuild.

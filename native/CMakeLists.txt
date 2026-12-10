@@ -104,10 +104,26 @@ elseif(APPLE)
     set(GGML_METAL OFF CACHE BOOL "" FORCE)
 endif()
 
-if(SPRAAKIE_OPENCL)
+# ---------------------------------------------------------------------------
+# NPU on x64 Windows and Linux: the NPU of Intel Core Ultra processors via ggml-openvino. Needs the
+# OpenVINO runtime at build time (-DOpenVINO_DIR=<openvino>/cmake, e.g. from the openvino package
+# on PyPI); the app ships the OpenVINO core, its C API (used to find the NPU) and the NPU plugin.
+# ---------------------------------------------------------------------------
+option(SPRAAKIE_NPU "Build the NPU support" ON)
+set(SPRAAKIE_OPENVINO OFF)
+string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" SPRAAKIE_CPU_ARCH)
+if(SPRAAKIE_NPU AND OpenVINO_DIR AND (WIN32 OR (UNIX AND NOT APPLE AND NOT ANDROID))
+        AND SPRAAKIE_CPU_ARCH MATCHES "^(x86_64|amd64)$")
+    set(SPRAAKIE_OPENVINO ON)
+    set(GGML_OPENVINO ON CACHE BOOL "" FORCE)
+    message(STATUS "Intel NPU: OpenVINO from ${OpenVINO_DIR}")
+endif()
+
+if(SPRAAKIE_OPENCL OR SPRAAKIE_OPENVINO)
     # OpenCL headers + the Khronos ICD loader (Apache 2.0), built with the same toolchain. ggml links
     # against the loader; Windows ships it as OpenCL.dll next to the app (it finds the Qualcomm driver),
     # Android uses the phone's own libOpenCL.so instead (the loader is left out of the app).
+    # ggml-openvino links OpenCL too (for Intel GPUs); the loader is shipped with it.
     FetchContent_Declare(opencl_headers
         GIT_REPOSITORY https://github.com/KhronosGroup/OpenCL-Headers.git
         GIT_TAG        v2026.05.29
@@ -124,6 +140,17 @@ if(SPRAAKIE_OPENCL)
     # Point ggml's find_package(OpenCL) at these: it then links the loader target directly.
     set(OpenCL_INCLUDE_DIR "${opencl_headers_SOURCE_DIR}" CACHE PATH "" FORCE)
     set(OpenCL_LIBRARY OpenCL CACHE STRING "" FORCE)
+endif()
+if(SPRAAKIE_OPENVINO)
+    # OpenVINO's GPU headers, included by ggml-openvino, need the OpenCL C++ bindings (header only).
+    FetchContent_Declare(opencl_clhpp
+        GIT_REPOSITORY https://github.com/KhronosGroup/OpenCL-CLHPP.git
+        GIT_TAG        v2026.05.29
+        GIT_SHALLOW    TRUE
+        SOURCE_SUBDIR  headers-only) # no such folder: only download, do not build its tests and docs
+    FetchContent_MakeAvailable(opencl_clhpp)
+endif()
+if(SPRAAKIE_OPENCL)
     set(GGML_OPENCL ON CACHE BOOL "" FORCE)
     set(GGML_OPENCL_EMBED_KERNELS ON CACHE BOOL "" FORCE)
     set(GGML_OPENCL_USE_ADRENO_KERNELS ON CACHE BOOL "" FORCE)
@@ -139,7 +166,6 @@ endif()
 # that run on the NPU itself (libggml-htp-v73…v85.so, one per Hexagon generation), which the app
 # ships as assets and hands to the NPU driver at runtime.
 # ---------------------------------------------------------------------------
-option(SPRAAKIE_NPU "Build the NPU support" ON)
 set(SPRAAKIE_HEXAGON OFF)
 if(SPRAAKIE_NPU AND ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a" AND HEXAGON_SDK_ROOT)
     set(SPRAAKIE_HEXAGON ON)
@@ -155,6 +181,11 @@ endif()
 
 # llama.cpp (+ ggml): builds libllama.so, libggml*.so and the CPU and GPU backends.
 FetchContent_MakeAvailable(llama_cpp)
+
+if(SPRAAKIE_OPENVINO)
+    target_include_directories(ggml-openvino PRIVATE "${opencl_clhpp_SOURCE_DIR}/include")
+    target_compile_definitions(ggml-openvino PRIVATE CL_HPP_TARGET_OPENCL_VERSION=300 CL_HPP_MINIMUM_OPENCL_VERSION=120)
+endif()
 
 if(SPRAAKIE_HEXAGON)
     # Copy the NPU programs to where Gradle picks them up as assets (SPRAAKIE_HTP_OUT_DIR).
@@ -239,6 +270,10 @@ target_compile_definitions(spraakie PRIVATE
     SPRAAKIE_WHISPER_VERSION="${SPRAAKIE_WHISPER_TAG}")
 if(SPRAAKIE_COREML)
     target_compile_definitions(spraakie PRIVATE SPRAAKIE_COREML)
+endif()
+if(SPRAAKIE_OPENVINO)
+    target_compile_definitions(spraakie PRIVATE SPRAAKIE_OPENVINO)
+    add_dependencies(spraakie ggml-openvino)
 endif()
 if(SPRAAKIE_HEXAGON)
     target_compile_definitions(spraakie PRIVATE SPRAAKIE_HEXAGON)

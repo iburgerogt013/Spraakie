@@ -33,8 +33,9 @@ interface Platform {
     val supportsZoom: Boolean get() = false
 
     /**
-     * Folder with the programs that run on the NPU itself (Hexagon, Snapdragon phones), ready for the
-     * NPU driver; null where the app has none.
+     * Folder with the programs that run on the NPU itself: on Snapdragon phones the bundled Hexagon
+     * programs, ready for the NPU driver; on computers with an Intel NPU the programs OpenVINO
+     * compiles for it, kept so that only the first use is slow. Null where the app has none.
      */
     fun npuProgramDir(): String? = null
 

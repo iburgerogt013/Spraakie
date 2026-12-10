@@ -85,9 +85,14 @@ private data class EngineInfo(
     val neuralEngine: Boolean = false,
     /** Whether this build can use the Hexagon NPU (Snapdragon phones). */
     val hexagon: Boolean = false,
-    /** The NPU found for summaries (Hexagon), null when none or switched off. */
+    /** The NPU found for summaries (Hexagon or Intel), null when none or switched off. */
     val npu: String? = null,
-)
+    /** Whether this build can use the NPU of Intel Core Ultra processors (OpenVINO). */
+    val openVino: Boolean = false,
+) {
+    /** Whether this build can summarise on an NPU (Snapdragon phones, Intel Core Ultra). */
+    val summaryNpu: Boolean get() = hexagon || openVino
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,6 +114,7 @@ fun AboutScreen(container: AppContainer, onLocalClick: () -> Unit) {
                     NativeRuntime.hasNeuralEngine(platform),
                     NativeRuntime.hasHexagon(platform),
                     if (NativeRuntime.npuBackendsLoaded) NativeRuntime.npu() else null,
+                    NativeRuntime.hasOpenVino(platform),
                 )
             }.getOrElse { EngineInfo("?", "?", it.message ?: "") }
         }
@@ -160,7 +166,7 @@ fun AboutScreen(container: AppContainer, onLocalClick: () -> Unit) {
                     }
                     scope.launch { container.settings.setGpu(on) }
                 }
-                if (engine?.neuralEngine == true || engine?.hexagon == true) {
+                if (engine?.neuralEngine == true || engine?.summaryNpu == true) {
                     HorizontalDivider()
                     val states by container.models.states.collectAsStateWithLifecycle()
                     val speech = container.models.spec(settings.speechModelId)
@@ -202,7 +208,8 @@ fun AboutScreen(container: AppContainer, onLocalClick: () -> Unit) {
                     NoticeText(
                         "Software",
                         "whisper.cpp en llama.cpp (MIT), sherpa-onnx (Apache 2.0) met ONNX Runtime (MIT), " +
-                            "Jetpack Compose en AndroidX (Apache 2.0).",
+                            "Jetpack Compose en AndroidX (Apache 2.0)" +
+                            (if (engine?.openVino == true) ", OpenVINO en oneTBB (Apache 2.0, Intel)." else "."),
                     )
                     NoticeText("Gemma", ModelNotices.GEMMA)
                     NoticeText("Llama", ModelNotices.LLAMA)
@@ -410,7 +417,8 @@ private fun GpuSetting(on: Boolean, blocked: Boolean, gpus: List<GpuDevice>?, ne
 
 /**
  * The NPU switch. On a Mac it is the Neural Engine for speech recognition (with a downloaded Core ML
- * version of the speech model); on Snapdragon phones the Hexagon NPU for summaries.
+ * version of the speech model); on Snapdragon phones and Intel Core Ultra processors the NPU for
+ * summaries.
  */
 @Composable
 private fun NpuSetting(engine: EngineInfo, on: Boolean, blocked: Boolean, installed: Boolean, onChange: (Boolean) -> Unit) {
@@ -425,8 +433,12 @@ private fun NpuSetting(engine: EngineInfo, on: Boolean, blocked: Boolean, instal
         apple -> "Download bij Modellen de Neural Engine-versie van je spraakmodel om die te gebruiken."
         !on -> "Uit: samenvatten gebruikt de GPU of de processor."
         !NativeRuntime.npuBackendsLoaded -> "Herstart Spraakie om de NPU te gebruiken."
+        engine.npu == null && engine.openVino -> "Geen geschikte NPU gevonden in ${words.thisOne} (Intel Core Ultra " +
+            "met het NPU-stuurprogramma nodig); Spraakie gebruikt de GPU of de processor."
         engine.npu == null -> "Geen geschikte NPU gevonden in ${words.thisOne} (Snapdragon 8 Gen 2 of nieuwer nodig); " +
             "Spraakie gebruikt de GPU of de processor."
+        engine.openVino -> "Sneller samenvatten met de NPU van ${words.thisOne} (${engine.npu}). De eerste keer per " +
+            "model duurt het laden langer. Lukt het niet, dan gebruikt Spraakie de GPU of de processor."
         else -> "Sneller samenvatten met de NPU van ${words.thisOne} (${engine.npu}). Lukt dat niet, dan gebruikt " +
             "Spraakie de GPU of de processor."
     }
@@ -469,8 +481,8 @@ private fun TechnicalCard(engine: EngineInfo?, device: String) {
                     engine == null -> "…"
                     engine.neuralEngine -> "Apple Neural Engine (Core ML)"
                     engine.npu != null -> engine.npu
-                    engine.hexagon && NativeRuntime.npuBackendsLoaded -> "geen geschikte gevonden"
-                    engine.hexagon -> "uitgezet"
+                    engine.summaryNpu && NativeRuntime.npuBackendsLoaded -> "geen geschikte gevonden"
+                    engine.summaryNpu -> "uitgezet"
                     else -> "geen ondersteuning in deze versie"
                 },
             )

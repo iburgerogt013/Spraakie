@@ -46,6 +46,9 @@ class DesktopPlatform(
     override val cacheDir: File = File(dataDir, "cache").apply { mkdirs() }
     override val settingsFile: File get() = File(dataDir, "settings.preferences_pb")
 
+    /** OpenVINO's cache of compiled NPU programs (Intel NPU). */
+    override fun npuProgramDir(): String = File(dataDir, "npu-cache").apply { mkdirs() }.absolutePath
+
     override val deviceDescription: String
         get() = "${System.getProperty("os.name")} ${System.getProperty("os.version")}, ${System.getProperty("os.arch")}"
 
