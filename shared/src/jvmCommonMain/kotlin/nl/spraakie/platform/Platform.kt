@@ -43,6 +43,13 @@ interface Platform {
     /** Which NPU version of the speech models this build can use, if any (Core ML, OpenVINO). */
     val npuEncoder: NpuEncoderKind? get() = null
 
+    /**
+     * Whether the app last stopped, at a time after [afterMillis], by a crash (true) or otherwise
+     * (false: closed by the user, stopped by the system to free memory). Null when the system does
+     * not say.
+     */
+    fun previousRunCrashed(afterMillis: Long): Boolean? = null
+
     /** Loads a bundled native library by its short name, e.g. "spraakie". */
     fun loadNativeLibrary(name: String)
 

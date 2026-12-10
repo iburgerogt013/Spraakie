@@ -1,5 +1,7 @@
 package nl.spraakie.platform
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -27,6 +29,29 @@ class AndroidPlatform(context: Context) : Platform {
         get() = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
 
     override fun loadNativeLibrary(name: String) = System.loadLibrary(name)
+
+    /**
+     * Asks Android (11 and later) why the app last stopped. Being swiped away, closed by the user or
+     * stopped to free memory is not a crash; a crash in Kotlin or native code, an app that hung (ANR)
+     * or a fatal signal is.
+     */
+    override fun previousRunCrashed(afterMillis: Long): Boolean? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return null
+        val last = am.getHistoricalProcessExitReasons(context.packageName, 0, 1).firstOrNull() ?: return null
+        // Leave a margin for the clock resolution of the marker file.
+        if (last.timestamp < afterMillis - 2_000) return null
+        return when (last.reason) {
+            ApplicationExitInfo.REASON_CRASH,
+            ApplicationExitInfo.REASON_CRASH_NATIVE,
+            ApplicationExitInfo.REASON_ANR,
+            ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> true
+            // SIGKILL comes from the system or the user stopping the app; other signals are crashes.
+            ApplicationExitInfo.REASON_SIGNALED -> last.status != 9
+            ApplicationExitInfo.REASON_UNKNOWN -> null
+            else -> false
+        }
+    }
 
     /**
      * The Hexagon NPU programs (libggml-htp-v73…v85.so) ship as assets: they are not ARM code. The NPU

@@ -100,6 +100,22 @@ class GpuTest {
     }
 
     @Test
+    fun guardAsksHowTheAppStopped() {
+        val dir = Files.createTempDirectory("guard").toFile()
+        val busy = File(dir, "gpu-busy")
+        // Closed by the user or stopped by the system during GPU work: the GPU stays on.
+        busy.createNewFile()
+        assertFalse(GpuGuard(dir, "gpu") { false }.isBlocked)
+        assertFalse(busy.exists())
+        // A crash, or no answer from the system: the GPU goes off.
+        busy.createNewFile()
+        assertTrue(GpuGuard(dir, "gpu") { after -> assertTrue(after > 0); true }.isBlocked)
+        GpuGuard(dir).reset()
+        busy.createNewFile()
+        assertTrue(GpuGuard(dir, "gpu") { null }.isBlocked)
+    }
+
+    @Test
     fun cancelledGpuWorkIsNotACrash() {
         val dir = Files.createTempDirectory("guard").toFile()
         runCatching { GpuGuard(dir).watch(true) { error("cancelled") } }

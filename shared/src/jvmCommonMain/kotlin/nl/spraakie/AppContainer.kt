@@ -26,13 +26,13 @@ class AppContainer(val platform: Platform) {
     val models = ModelManager(platform.dataDir, scope, platform.npuEncoder ?: NpuEncoderKind.CORE_ML)
 
     /** Switches the GPU off after a crash during GPU work (see [GpuGuard]). */
-    val gpuGuard = GpuGuard(platform.dataDir)
+    val gpuGuard = GpuGuard(platform.dataDir, "gpu", platform::previousRunCrashed)
 
     /** GPU on in the settings and not blocked after a crash. Read when a model is loaded. */
     fun gpuEnabled(): Boolean = !gpuGuard.isBlocked && runBlocking { settings.settings.first().gpu }
 
     /** The same protection for the NPU: the Neural Engine on a Mac, Hexagon on Snapdragon phones, Intel's NPU. */
-    val npuGuard = GpuGuard(platform.dataDir, "npu")
+    val npuGuard = GpuGuard(platform.dataDir, "npu", platform::previousRunCrashed)
 
     /** NPU on in the settings and not blocked after a crash. Read when a model is loaded. */
     fun npuEnabled(): Boolean = !npuGuard.isBlocked && runBlocking { settings.settings.first().npu }

@@ -7,8 +7,11 @@ import java.io.File
  * this computer, a marker file exists while its work runs. If Spraakie stops during that work (crash),
  * the marker is still there at the next start: the accelerator is then switched off until the user
  * turns it on again. [name] keeps the marker files of different accelerators apart ("gpu", "npu").
+ *
+ * [previousRunCrashed] says how the previous run ended, where the system knows (Android): a run that
+ * the user closed or that the system stopped for memory is not held against the accelerator.
  */
-class GpuGuard(dir: File, name: String = "gpu") {
+class GpuGuard(dir: File, name: String = "gpu", previousRunCrashed: (afterMillis: Long) -> Boolean? = { null }) {
     @PublishedApi
     internal val busyFile = File(dir, "$name-busy")
     private val proven = File(dir, "$name-ok")
@@ -16,7 +19,7 @@ class GpuGuard(dir: File, name: String = "gpu") {
 
     init {
         if (busyFile.exists()) {
-            runCatching { blocked.createNewFile() }
+            if (runCatching { previousRunCrashed(busyFile.lastModified()) }.getOrNull() != false) runCatching { blocked.createNewFile() }
             busyFile.delete()
         }
         // A normal exit (window closed during GPU work) is not a crash. A native crash skips this.
