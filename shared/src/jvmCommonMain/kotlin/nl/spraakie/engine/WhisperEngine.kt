@@ -18,7 +18,9 @@ sealed interface TranscriptionResult {
 /**
  * On-device speech recognition with whisper.cpp. One model is kept in memory at a time.
  * [useGpu] and [useNpu] are asked before each model load: the GPU is used when it is on and there
- * is one; the Neural Engine (Mac) when it is on and the model's Core ML encoder is installed.
+ * is one; the NPU when it is on and the model's NPU encoder is installed: Core ML for the Neural
+ * Engine of a Mac, ONNX for the NPU of Intel Core Ultra processors (OpenVINO). The rest of the work
+ * stays on the GPU or the processor.
  */
 class WhisperEngine(
     private val platform: Platform,
@@ -41,6 +43,16 @@ class WhisperEngine(
     var onNeuralEngine: Boolean = false
         private set
 
+    /** Whether the loaded model's encoder runs on the Intel NPU (OpenVINO). */
+    @Volatile
+    var onIntelNpu: Boolean = false
+        private set
+
+    /** The Intel NPU failed during a transcription in this process: it is skipped from then on. */
+    @Volatile
+    var intelNpuFailed: Boolean = false
+        private set
+
     suspend fun transcribe(
         model: File,
         pcmFile: File,
@@ -54,9 +66,13 @@ class WhisperEngine(
     ): TranscriptionResult = mutex.withLock {
         NativeRuntime.ensureLoaded(platform)
         val gpu = useGpu()
-        val npu = useNpu() && CoreMlEncoder.isInstalled(model)
-        guard.watchOrRun(gpu) {
-            npuGuard.watchOrRun(npu) {
+        val npu = useNpu() && (
+            CoreMlEncoder.isInstalled(model) ||
+                (!intelNpuFailed && OpenVinoEncoder.isInstalled(model) && NativeRuntime.openVinoNpu(platform))
+            )
+        val work = "whisper-${model.name}"
+        guard.watchOrRun(gpu, work = work) {
+            npuGuard.watchOrRun(npu, work = work) {
                 transcribeLocked(model, gpu, npu, pcmFile, language, threads, accurate, wordTimestamps, onProgress, onSegment)
             }
         }
@@ -91,6 +107,11 @@ class WhisperEngine(
         val rc = runAbortable(abort = { WhisperNative.nativeAbort(h) }) {
             WhisperNative.nativeTranscribe(h, pcmFile.absolutePath, language, threads, accurate, wordTimestamps, callback)
         }
+        if (onIntelNpu && WhisperNative.nativeTakeOpenVinoFailed()) {
+            // whisper.cpp went on without a valid encoding: the text is unusable. Next time without the NPU.
+            intelNpuFailed = true
+            return TranscriptionResult.Failed("Transcriberen op de NPU is mislukt. Probeer het opnieuw: Spraakie gebruikt nu de GPU of de processor.")
+        }
         return when {
             rc == 1 -> TranscriptionResult.Cancelled
             rc < 0 -> TranscriptionResult.Failed("Transcriptie mislukt (code $rc).")
@@ -113,14 +134,18 @@ class WhisperEngine(
             handle = 0L
             loadedKey = null
         }
-        // Only the macOS build looks for the encoder; elsewhere there is none to rename.
+        // Only the macOS build looks for the Core ML encoder; elsewhere there is none to rename.
         if (CoreMlEncoder.isInstalled(model)) CoreMlEncoder.setActive(model, npu)
-        val h = WhisperNative.nativeLoad(model.absolutePath, gpu)
+        val openVino = OpenVinoEncoder.fileFor(model).takeIf { npu && it.isFile }
+        val h = WhisperNative.nativeLoad(model.absolutePath, gpu, openVino?.absolutePath, openVino?.let { platform.npuProgramDir() })
         if (h == 0L) return null
         handle = h
         loadedKey = key
         onGpu = WhisperNative.nativeUsesGpu(h)
         onNeuralEngine = WhisperNative.nativeUsesCoreMl(h)
+        onIntelNpu = WhisperNative.nativeUsesOpenVino(h)
+        // The NPU could not run this encoder (tried at load time): do not try again in this process.
+        if (openVino != null && !onIntelNpu) intelNpuFailed = true
         return h
     }
 

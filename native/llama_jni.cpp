@@ -1,6 +1,8 @@
 // JNI bridge for llama.cpp: on-device text generation used for summaries.
 
 #include "jni_common.h"
+#include "jni_devices.h"
+#include "gguf.h"
 #include "llama.h"
 
 #include <algorithm>
@@ -17,8 +19,11 @@ struct LlamaHandle {
     llama_batch_ext * batch = nullptr;
     int n_batch = 512;
     bool gpu = false;
+    bool npu = false;
     std::atomic<bool> abort{false};
 };
+
+enum class Accel { CPU, GPU, NPU };
 
 // Called from compute threads: must not touch JNI.
 bool should_abort(void * user_data) {
@@ -98,26 +103,70 @@ int decode(LlamaHandle * h, const llama_token * tokens, int n_tokens, llama_pos 
     return 0;
 }
 
+// Architectures whose layers the NPU driver's compiler cannot build (gated delta net, e.g. Qwen3.5;
+// OpenVINO would need its 100 MB in-plugin compiler for them): these run on the GPU or the CPU.
+bool npu_supports(const std::string & path) {
+    gguf_init_params params{/* .no_alloc = */ true, /* .ctx = */ nullptr};
+    gguf_context * g = gguf_init_from_file(path.c_str(), params);
+    if (g == nullptr) return false;
+    std::string arch;
+    const int64_t key = gguf_find_key(g, "general.architecture");
+    if (key >= 0 && gguf_get_kv_type(g, key) == GGUF_TYPE_STRING) arch = gguf_get_val_str(g, key);
+    gguf_free(g);
+    for (const char * unsupported : {"qwen35", "qwen35moe", "qwen3next"}) {
+        if (arch == unsupported) {
+            LOGI("llama: %s models do not run on the NPU", arch.c_str());
+            return false;
+        }
+    }
+    return true;
+}
+
+// Runs a short prompt and one generated token, so the NPU builds its programs now: a model the NPU
+// cannot run fails here, at load time, instead of in the middle of a summary.
+bool warm_up(LlamaHandle * h) {
+    std::vector<llama_token> tokens = tokenize(h->vocab, "Hallo", true);
+    if (tokens.empty()) return false;
+    int rc = decode(h, tokens.data(), (int) tokens.size(), 0, false);
+    if (rc == 0) {
+        const llama_token next = tokens.back();
+        rc = decode(h, &next, 1, (llama_pos) tokens.size(), false);
+    }
+    llama_memory_clear(llama_get_memory(h->ctx), true);
+    if (rc != 0) LOGW("llama: the NPU could not run the model (code %d)", rc);
+    return rc == 0;
+}
+
+void free_handle(LlamaHandle * h) {
+    if (h == nullptr) return;
+    if (h->batch) llama_batch_ext_free(h->batch);
+    if (h->ctx) llama_free(h->ctx);
+    if (h->model) llama_model_free(h->model);
+    delete h;
+}
+
 } // namespace
 
-// Loads the model and creates a context, all layers on the GPU when use_gpu (and a GPU exists),
-// otherwise entirely on the CPU. Returns nullptr on failure.
-static LlamaHandle * load(const std::string & path, int n_ctx, int n_threads, bool use_gpu) {
+// Loads the model and creates a context: all layers on the NPU or on the GPU(s), or entirely on the
+// CPU. The devices are always named explicitly, so the GPU and the NPU are never mixed.
+// Returns nullptr on failure.
+static LlamaHandle * load(const std::string & path, int n_ctx, int n_threads, Accel accel) {
     llama_model_params mparams = llama_model_default_params();
-    ggml_backend_dev_t no_devices[] = {nullptr};
-    if (use_gpu) {
-        mparams.n_gpu_layers = -1; // all layers
-    } else {
-        mparams.n_gpu_layers = 0;
-        mparams.devices = no_devices; // nothing on a GPU, not even single operations
-    }
+    std::vector<ggml_backend_dev_t> devices;
+    if (accel == Accel::NPU) devices.push_back(spraakie::npu_device());
+    if (accel == Accel::GPU) devices = spraakie::gpu_devices();
+    devices.push_back(nullptr);
+    const bool use_gpu = accel != Accel::CPU;
+    mparams.devices = devices.data(); // CPU: none, so nothing runs elsewhere, not even single operations
+    mparams.n_gpu_layers = use_gpu ? -1 : 0; // all layers
     llama_model * model = llama_model_load_from_file(path.c_str(), mparams);
     if (model == nullptr) return nullptr;
 
     auto * h = new LlamaHandle();
     h->model = model;
     h->vocab = llama_model_get_vocab(model);
-    h->gpu = use_gpu;
+    h->gpu = accel == Accel::GPU;
+    h->npu = accel == Accel::NPU;
 
     const int trained = llama_model_n_ctx_train(model);
     const int ctx_size = trained > 0 ? std::min(n_ctx, trained) : n_ctx;
@@ -137,23 +186,36 @@ static LlamaHandle * load(const std::string & path, int n_ctx, int n_threads, bo
     }
     llama_set_abort_callback(h->ctx, should_abort, h);
     h->batch = llama_batch_ext_init(h->ctx);
+    if (accel == Accel::NPU && !warm_up(h)) {
+        free_handle(h);
+        return nullptr;
+    }
     return h;
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_nl_spraakie_engine_LlamaNative_nativeLoad(JNIEnv * env, jobject /*thiz*/, jstring model_path, jint n_ctx, jint n_threads, jboolean use_gpu) {
+Java_nl_spraakie_engine_LlamaNative_nativeLoad(JNIEnv * env, jobject /*thiz*/, jstring model_path, jint n_ctx, jint n_threads,
+                                               jboolean use_gpu, jboolean use_npu) {
     const std::string path = spraakie::to_utf8(env, model_path);
-    const bool gpu = use_gpu && spraakie::gpu_available();
-    LlamaHandle * h = load(path, (int) n_ctx, (int) n_threads, gpu);
-    if (h == nullptr && gpu) {
-        // Usually not enough video memory: run on the CPU instead.
-        LOGW("llama: could not load %s on the GPU, using the CPU", path.c_str());
-        h = load(path, (int) n_ctx, (int) n_threads, false);
+    LlamaHandle * h = nullptr;
+    // NPU first, then GPU, then CPU: each step down when the previous one cannot load the model
+    // (unsupported, or not enough memory).
+    if (use_npu && spraakie::npu_device() != nullptr && npu_supports(path)) {
+        h = load(path, (int) n_ctx, (int) n_threads, Accel::NPU);
+        if (h == nullptr) LOGW("llama: could not load %s on the NPU", path.c_str());
+    }
+    if (h == nullptr && use_gpu && spraakie::gpu_available()) {
+        h = load(path, (int) n_ctx, (int) n_threads, Accel::GPU);
+        if (h == nullptr) LOGW("llama: could not load %s on the GPU", path.c_str());
+    }
+    if (h == nullptr) {
+        h = load(path, (int) n_ctx, (int) n_threads, Accel::CPU);
     }
     if (h == nullptr) {
         LOGE("llama: failed to load model %s", path.c_str());
         return 0;
     }
+    LOGI("llama: model loaded on the %s", h->npu ? "NPU" : h->gpu ? "GPU" : "CPU");
     return reinterpret_cast<jlong>(h);
 }
 
@@ -163,14 +225,15 @@ Java_nl_spraakie_engine_LlamaNative_nativeUsesGpu(JNIEnv * /*env*/, jobject /*th
     return h != nullptr && h->gpu;
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_nl_spraakie_engine_LlamaNative_nativeUsesNpu(JNIEnv * /*env*/, jobject /*thiz*/, jlong ptr) {
+    auto * h = reinterpret_cast<LlamaHandle *>(ptr);
+    return h != nullptr && h->npu;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_nl_spraakie_engine_LlamaNative_nativeFree(JNIEnv * /*env*/, jobject /*thiz*/, jlong ptr) {
-    auto * h = reinterpret_cast<LlamaHandle *>(ptr);
-    if (h == nullptr) return;
-    if (h->batch) llama_batch_ext_free(h->batch);
-    if (h->ctx) llama_free(h->ctx);
-    if (h->model) llama_model_free(h->model);
-    delete h;
+    free_handle(reinterpret_cast<LlamaHandle *>(ptr));
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -234,6 +297,7 @@ Java_nl_spraakie_engine_LlamaNative_nativeGenerate(
 
     llama_memory_clear(llama_get_memory(h->ctx), true);
 
+    LOGI("llama: generating from %zu tokens on the %s", tokens.size(), h->npu ? "NPU" : h->gpu ? "GPU" : "CPU");
     int rc = decode(h, tokens.data(), (int) tokens.size(), 0, true);
     if (h->abort.load()) return 1;
     if (rc != 0) {

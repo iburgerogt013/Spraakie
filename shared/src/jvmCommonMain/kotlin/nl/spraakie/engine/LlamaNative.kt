@@ -6,8 +6,9 @@ internal object LlamaNative {
         fun onToken(bytes: ByteArray)
     }
 
-    external fun nativeLoad(modelPath: String, contextSize: Int, threads: Int, useGpu: Boolean): Long
+    external fun nativeLoad(modelPath: String, contextSize: Int, threads: Int, useGpu: Boolean, useNpu: Boolean): Long
     external fun nativeUsesGpu(handle: Long): Boolean
+    external fun nativeUsesNpu(handle: Long): Boolean
     external fun nativeFree(handle: Long)
     external fun nativeAbort(handle: Long)
     external fun nativeContextSize(handle: Long): Int

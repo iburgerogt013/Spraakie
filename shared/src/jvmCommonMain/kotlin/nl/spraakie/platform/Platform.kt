@@ -3,6 +3,8 @@ package nl.spraakie.platform
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import kotlinx.coroutines.flow.StateFlow
+import nl.spraakie.engine.PreviousExit
+import nl.spraakie.model.NpuEncoderKind
 import java.io.File
 import java.io.InputStream
 
@@ -31,6 +33,32 @@ interface Platform {
 
     /** True where the user can zoom the whole interface (desktop windows). */
     val supportsZoom: Boolean get() = false
+
+    /**
+     * Folder with the programs that run on the NPU itself: on Snapdragon phones the bundled Hexagon
+     * programs, ready for the NPU driver; on computers with an Intel NPU the programs OpenVINO
+     * compiles for it, kept so that only the first use is slow. Null where the app has none.
+     */
+    fun npuProgramDir(): String? = null
+
+    /** Which NPU version of the speech models this build can use, if any (Core ML, OpenVINO). */
+    val npuEncoder: NpuEncoderKind? get() = null
+
+    /**
+     * How the app last stopped, if that was after [afterMillis] and the system records it (Android 11
+     * and later); null otherwise.
+     */
+    fun previousExit(afterMillis: Long): PreviousExit? = null
+
+    /**
+     * Whether the app last stopped, at a time after [afterMillis], by a crash (true) or otherwise
+     * (false: closed by the user, stopped by the system to free memory). Null when the system does
+     * not say.
+     */
+    fun previousRunCrashed(afterMillis: Long): Boolean? = previousExit(afterMillis)?.crashed
+
+    /** The system's log messages of this app (Android: logcat), for a diagnostic report; null where there are none. */
+    fun systemLog(): String? = null
 
     /** Loads a bundled native library by its short name, e.g. "spraakie". */
     fun loadNativeLibrary(name: String)

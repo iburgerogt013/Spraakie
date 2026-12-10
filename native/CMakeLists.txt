@@ -104,10 +104,26 @@ elseif(APPLE)
     set(GGML_METAL OFF CACHE BOOL "" FORCE)
 endif()
 
-if(SPRAAKIE_OPENCL)
+# ---------------------------------------------------------------------------
+# NPU on x64 Windows and Linux: the NPU of Intel Core Ultra processors via ggml-openvino. Needs the
+# OpenVINO runtime at build time (-DOpenVINO_DIR=<openvino>/cmake, e.g. from the openvino package
+# on PyPI); the app ships the OpenVINO core, its C API (used to find the NPU) and the NPU plugin.
+# ---------------------------------------------------------------------------
+option(SPRAAKIE_NPU "Build the NPU support" ON)
+set(SPRAAKIE_OPENVINO OFF)
+string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" SPRAAKIE_CPU_ARCH)
+if(SPRAAKIE_NPU AND OpenVINO_DIR AND (WIN32 OR (UNIX AND NOT APPLE AND NOT ANDROID))
+        AND SPRAAKIE_CPU_ARCH MATCHES "^(x86_64|amd64)$")
+    set(SPRAAKIE_OPENVINO ON)
+    set(GGML_OPENVINO ON CACHE BOOL "" FORCE)
+    message(STATUS "Intel NPU: OpenVINO from ${OpenVINO_DIR}")
+endif()
+
+if(SPRAAKIE_OPENCL OR SPRAAKIE_OPENVINO)
     # OpenCL headers + the Khronos ICD loader (Apache 2.0), built with the same toolchain. ggml links
     # against the loader; Windows ships it as OpenCL.dll next to the app (it finds the Qualcomm driver),
     # Android uses the phone's own libOpenCL.so instead (the loader is left out of the app).
+    # ggml-openvino links OpenCL too (for Intel GPUs); the loader is shipped with it.
     FetchContent_Declare(opencl_headers
         GIT_REPOSITORY https://github.com/KhronosGroup/OpenCL-Headers.git
         GIT_TAG        v2026.05.29
@@ -124,6 +140,17 @@ if(SPRAAKIE_OPENCL)
     # Point ggml's find_package(OpenCL) at these: it then links the loader target directly.
     set(OpenCL_INCLUDE_DIR "${opencl_headers_SOURCE_DIR}" CACHE PATH "" FORCE)
     set(OpenCL_LIBRARY OpenCL CACHE STRING "" FORCE)
+endif()
+if(SPRAAKIE_OPENVINO)
+    # OpenVINO's GPU headers, included by ggml-openvino, need the OpenCL C++ bindings (header only).
+    FetchContent_Declare(opencl_clhpp
+        GIT_REPOSITORY https://github.com/KhronosGroup/OpenCL-CLHPP.git
+        GIT_TAG        v2026.05.29
+        GIT_SHALLOW    TRUE
+        SOURCE_SUBDIR  headers-only) # no such folder: only download, do not build its tests and docs
+    FetchContent_MakeAvailable(opencl_clhpp)
+endif()
+if(SPRAAKIE_OPENCL)
     set(GGML_OPENCL ON CACHE BOOL "" FORCE)
     set(GGML_OPENCL_EMBED_KERNELS ON CACHE BOOL "" FORCE)
     set(GGML_OPENCL_USE_ADRENO_KERNELS ON CACHE BOOL "" FORCE)
@@ -132,8 +159,51 @@ if(SPRAAKIE_OPENCL)
     set(GGML_OPENCL_ADRENO_BIN_KERNELS_FETCH OFF CACHE BOOL "" FORCE)
 endif()
 
+# ---------------------------------------------------------------------------
+# NPU on Android: the Hexagon NPU of Snapdragon phones (8 Gen 2 and newer) via ggml-hexagon. Needs
+# Qualcomm's Hexagon SDK at build time (-DHEXAGON_SDK_ROOT=...; without it the app is built without
+# NPU support). Builds libggml-hexagon.so (loaded only when the NPU is switched on) and the programs
+# that run on the NPU itself (libggml-htp-v73…v85.so, one per Hexagon generation), which the app
+# ships as assets and hands to the NPU driver at runtime.
+# ---------------------------------------------------------------------------
+set(SPRAAKIE_HEXAGON OFF)
+if(SPRAAKIE_NPU AND ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a" AND HEXAGON_SDK_ROOT)
+    set(SPRAAKIE_HEXAGON ON)
+    set(GGML_HEXAGON ON CACHE BOOL "" FORCE)
+    set(PREBUILT_LIB_DIR "android_aarch64" CACHE STRING "" FORCE)
+    if(NOT HEXAGON_TOOLS_ROOT)
+        file(GLOB SPRAAKIE_HEXAGON_TOOLS LIST_DIRECTORIES true "${HEXAGON_SDK_ROOT}/tools/HEXAGON_Tools/*")
+        list(GET SPRAAKIE_HEXAGON_TOOLS 0 SPRAAKIE_HEXAGON_TOOLS_DIR)
+        set(HEXAGON_TOOLS_ROOT "${SPRAAKIE_HEXAGON_TOOLS_DIR}" CACHE PATH "" FORCE)
+    endif()
+    message(STATUS "Hexagon NPU: SDK ${HEXAGON_SDK_ROOT}, tools ${HEXAGON_TOOLS_ROOT}")
+endif()
+
 # llama.cpp (+ ggml): builds libllama.so, libggml*.so and the CPU and GPU backends.
 FetchContent_MakeAvailable(llama_cpp)
+
+if(SPRAAKIE_OPENVINO)
+    target_include_directories(ggml-openvino PRIVATE "${opencl_clhpp_SOURCE_DIR}/include")
+    target_compile_definitions(ggml-openvino PRIVATE CL_HPP_TARGET_OPENCL_VERSION=300 CL_HPP_MINIMUM_OPENCL_VERSION=120)
+endif()
+
+if(SPRAAKIE_HEXAGON)
+    # Copy the NPU programs to where Gradle picks them up as assets (SPRAAKIE_HTP_OUT_DIR).
+    set(SPRAAKIE_HTP_DIR "${llama_cpp_BINARY_DIR}/ggml/src/ggml-hexagon")
+    set(SPRAAKIE_HTP_VERSIONS v73 v75 v79 v81 v85)
+    set(SPRAAKIE_HTP_FILES)
+    foreach(V ${SPRAAKIE_HTP_VERSIONS})
+        list(APPEND SPRAAKIE_HTP_FILES "${SPRAAKIE_HTP_DIR}/libggml-htp-${V}.so")
+    endforeach()
+    add_custom_target(spraakie_htp ALL
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${SPRAAKIE_HTP_OUT_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SPRAAKIE_HTP_FILES} "${SPRAAKIE_HTP_OUT_DIR}"
+        COMMENT "Copying the Hexagon NPU programs to ${SPRAAKIE_HTP_OUT_DIR}")
+    foreach(V ${SPRAAKIE_HTP_VERSIONS})
+        add_dependencies(spraakie_htp htp-${V})
+    endforeach()
+    add_dependencies(spraakie_htp ggml-hexagon)
+endif()
 
 # whisper.cpp: only the sources are needed, it is built below against llama.cpp's ggml.
 FetchContent_GetProperties(whisper_cpp)
@@ -163,9 +233,8 @@ target_link_libraries(whisper PUBLIC ggml)
 # NPU: on Macs with an Apple chip whisper can run its audio encoder with Core ML, which uses the
 # Neural Engine. It does so only when a converted encoder (ggml-<model>-encoder.mlmodelc, an
 # optional download in the app) sits next to the model; otherwise it uses the normal encoder.
-# -DSPRAAKIE_NPU=OFF builds without.
+# (SPRAAKIE_NPU, see above).
 # ---------------------------------------------------------------------------
-option(SPRAAKIE_NPU "Build the NPU (Neural Engine) support" ON)
 set(SPRAAKIE_COREML OFF)
 if(SPRAAKIE_NPU AND APPLE AND NOT IOS)
     string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" SPRAAKIE_HOST_CPU)
@@ -201,10 +270,27 @@ add_library(spraakie SHARED
     llama_jni.cpp)
 
 target_compile_definitions(spraakie PRIVATE
+    SPRAAKIE_FILE_LOG
     SPRAAKIE_LLAMA_VERSION="${SPRAAKIE_LLAMA_TAG}"
     SPRAAKIE_WHISPER_VERSION="${SPRAAKIE_WHISPER_TAG}")
 if(SPRAAKIE_COREML)
     target_compile_definitions(spraakie PRIVATE SPRAAKIE_COREML)
+endif()
+if(SPRAAKIE_OPENVINO)
+    target_compile_definitions(spraakie PRIVATE SPRAAKIE_OPENVINO)
+    add_dependencies(spraakie ggml-openvino spraakie-openvino)
+    # whisper's encoder on the Intel NPU: whisper.cpp's OpenVINO hooks, implemented in the bridge,
+    # which loads libspraakie-openvino (linked against OpenVINO) only when the NPU is used.
+    target_compile_definitions(whisper PRIVATE WHISPER_USE_OPENVINO)
+    target_sources(spraakie PRIVATE whisper_openvino_bridge.cpp)
+    target_include_directories(spraakie PRIVATE ${whisper_cpp_SOURCE_DIR}/src)
+    find_package(OpenVINO REQUIRED COMPONENTS Runtime)
+    add_library(spraakie-openvino SHARED openvino_encoder.cpp)
+    target_link_libraries(spraakie-openvino PRIVATE openvino::runtime)
+endif()
+if(SPRAAKIE_HEXAGON)
+    target_compile_definitions(spraakie PRIVATE SPRAAKIE_HEXAGON)
+    add_dependencies(spraakie spraakie_htp)
 endif()
 
 target_link_libraries(spraakie PRIVATE whisper llama ggml)

@@ -16,16 +16,30 @@ sealed interface GenerationResult {
 
 /**
  * On-device text generation with llama.cpp. One model is kept in memory at a time.
- * [useGpu] is asked before each model load; the GPU is used when it is on and there is one.
+ * [useNpu] and [useGpu] are asked before each model load: the NPU (Snapdragon phones, Intel Core
+ * Ultra) is tried first, then the GPU, then the processor. When generating fails on the NPU, the work
+ * is done again without it, and the NPU is skipped until the app restarts.
  */
 class LlamaEngine(
     private val platform: Platform,
     private val useGpu: () -> Boolean = { true },
     private val guard: GpuGuard? = null,
+    private val useNpu: () -> Boolean = { true },
+    private val npuGuard: GpuGuard? = null,
 ) {
     /** Whether the loaded model runs on the GPU (false before the first load). */
     @Volatile
     var onGpu: Boolean = false
+        private set
+
+    /** Whether the loaded model runs on the NPU. */
+    @Volatile
+    var onNpu: Boolean = false
+        private set
+
+    /** A generation failed on the NPU in this process: the NPU is skipped from then on. */
+    @Volatile
+    var npuFailed: Boolean = false
         private set
 
     private val mutex = Mutex()
@@ -37,9 +51,19 @@ class LlamaEngine(
         mutex.withLock {
             NativeRuntime.ensureLoaded(platform)
             val gpu = useGpu()
-            guard.watchOrRun(gpu) {
-                val h = withContext(Dispatchers.IO) { ensureModel(model, contextSize, threads, gpu) }
-                if (h == null) null else block(Session(h))
+            val npu = useNpu() && NativeRuntime.npuBackendsLoaded && !npuFailed
+            val work = "llama-${model.name}"
+            guard.watchOrRun(gpu, work = work) {
+                npuGuard.watchOrRun(npu, work = work) {
+                    val h = withContext(Dispatchers.IO) { ensureModel(model, contextSize, threads, gpu, npu) }
+                        ?: return@watchOrRun null
+                    val session = Session(h)
+                    val result = block(session)
+                    if (!(session.failed && onNpu)) return@watchOrRun result
+                    npuFailed = true
+                    val again = withContext(Dispatchers.IO) { ensureModel(model, contextSize, threads, gpu, false) }
+                    if (again == null) result else block(Session(again))
+                }
             }
         }
 
@@ -49,23 +73,28 @@ class LlamaEngine(
         loadedKey = null
     }
 
-    private fun ensureModel(model: File, contextSize: Int, threads: Int, gpu: Boolean): Long? {
-        val key = "${model.absolutePath}|$contextSize|$threads|$gpu"
+    private fun ensureModel(model: File, contextSize: Int, threads: Int, gpu: Boolean, npu: Boolean): Long? {
+        val key = "${model.absolutePath}|$contextSize|$threads|$gpu|$npu"
         if (handle != 0L && loadedKey == key) return handle
         if (handle != 0L) {
             LlamaNative.nativeFree(handle)
             handle = 0L
             loadedKey = null
         }
-        val h = LlamaNative.nativeLoad(model.absolutePath, contextSize, threads, gpu)
+        val h = LlamaNative.nativeLoad(model.absolutePath, contextSize, threads, gpu, npu)
         if (h == 0L) return null
         handle = h
         loadedKey = key
         onGpu = LlamaNative.nativeUsesGpu(h)
+        onNpu = LlamaNative.nativeUsesNpu(h)
         return h
     }
 
     class Session internal constructor(private val handle: Long) {
+        /** Whether a generation failed (not cancelled) in this session. */
+        internal var failed = false
+            private set
+
         val contextSize: Int get() = LlamaNative.nativeContextSize(handle)
         val description: String get() = LlamaNative.nativeDescription(handle)
 
@@ -98,7 +127,7 @@ class LlamaEngine(
                 rc == 0 -> GenerationResult.Success(out.toString(), tokens, if (seconds > 0) tokens / seconds else 0.0)
                 rc == 1 -> GenerationResult.Cancelled(out.toString())
                 rc == 3 -> GenerationResult.PromptTooLong
-                else -> GenerationResult.Failed("Samenvatten mislukt (code $rc).")
+                else -> GenerationResult.Failed("Samenvatten mislukt (code $rc).").also { failed = true }
             }
         }
     }

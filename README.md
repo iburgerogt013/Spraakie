@@ -44,6 +44,13 @@ vast op de GPU, dan staat de versnelling bij de volgende start vanzelf uit.
 **Neural Engine** (Mac met Apple-chip): bij Modellen kun je per spraakmodel een Neural Engine-versie
 downloaden (Core ML). Whisper gebruikt dan de NPU van je Mac voor het zwaarste deel van de spraakherkenning.
 Aan- en uitzetten: Over → Instellingen → Versnelling met de Neural Engine.
+
+**NPU voor samenvatten** (Over → Instellingen → Versnelling met de NPU, standaard aan): op Android-telefoons
+met een Snapdragon 8 Gen 2 of nieuwer (Hexagon-NPU) en op Windows- en Linux-computers met een Intel Core
+Ultra-processor (Intel AI Boost, via OpenVINO; het NPU-stuurprogramma van Intel moet geïnstalleerd zijn).
+Op een Intel-NPU kan ook de spraakherkenning: download bij Modellen de NPU-versie van je spraakmodel
+(de encoder van Whisper als ONNX-bestand, van Hugging Face onnx-community). Op een Intel-NPU duurt het laden
+de eerste keer per model langer: OpenVINO bereidt het model dan voor en bewaart het resultaat. Lukt samenvatten op de NPU niet, dan neemt Spraakie automatisch de GPU of de processor.
 Je notities staan in `%LOCALAPPDATA%\Spraakie` (Windows), `~/Library/Application Support/Spraakie` (macOS)
 of `~/.local/share/spraakie` (Linux).
 
@@ -225,9 +232,15 @@ De native code draait op de CPU en, waar mogelijk, op de GPU. Er worden meerdere
 meegeleverd (Android: armv8.0 tot armv9.2; desktop: SSE4.2 tot AVX-512), en de app kiest bij het starten de
 snelste die je apparaat ondersteunt. GPU-backends (losse bibliotheken, alleen geladen als ze werken):
 Vulkan (Windows x64, Linux), Metal (macOS Apple-chip), OpenCL met Adreno-kernels (Windows ARM64, Android
-arm64). NPU: whisper.cpp's Core ML-encoder op macOS met Apple-chip (`SPRAAKIE_NPU`, standaard aan); de
-encoders zelf komen als losse download van Hugging Face (`ggml-<model>-encoder.mlmodelc.zip`). Bouwen zonder
-GPU-backends: `-Pspraakie.gpu=false` (desktop). Voor de Vulkan-backend is de
+arm64). NPU (`SPRAAKIE_NPU`, standaard aan): whisper.cpp's Core ML-encoder op macOS met Apple-chip (de encoders zelf
+komen als losse download van Hugging Face, `ggml-<model>-encoder.mlmodelc.zip`); ggml-hexagon op Android arm64
+(alleen met de Hexagon SDK: `-Pspraakie.hexagonSdk=<map>` of `HEXAGON_SDK_ROOT`); ggml-openvino op Windows x64
+en Linux x64 voor samenvatten, plus whisper.cpp's OpenVINO-encoder voor spraakherkenning (in de losse
+bibliotheek `spraakie-openvino`, die alleen geladen wordt als de NPU gebruikt wordt). Gradle haalt de
+OpenVINO-runtime uit het `openvino`-pakket op PyPI, met vaste SHA-256, en levert alleen de kern, de C-API,
+de NPU-plug-in, de ONNX-lezer en TBB mee. Test van de encoder zonder NPU: kopieer
+`libopenvino_intel_cpu_plugin.so` naast de native bibliotheken en zet `SPRAAKIE_OPENVINO_ENCODER_DEVICE=CPU`. Bouwen zonder GPU-backends: `-Pspraakie.gpu=false`,
+zonder OpenVINO: `-Pspraakie.npu=false` (desktop). Voor de Vulkan-backend is de
 Vulkan SDK nodig (`glslc`, headers, SPIRV-Headers). Staat het project op Windows in een diepe map, zet
 dan `SPRAAKIE_NATIVE_DIR` op een korte map (bijv. `C:\snb`): MSBuild kan geen paden langer dan 260 tekens maken.
 

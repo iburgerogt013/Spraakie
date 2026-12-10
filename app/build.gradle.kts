@@ -8,6 +8,12 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Hexagon SDK (Qualcomm) for the NPU of Snapdragon phones: -Pspraakie.hexagonSdk=/path/6.7.0.0 or the
+// environment variable HEXAGON_SDK_ROOT. Without it the app is built without NPU support.
+val hexagonSdk: String? = (findProperty("spraakie.hexagonSdk") as String?) ?: System.getenv("HEXAGON_SDK_ROOT")
+// The programs that run on the NPU itself; packaged as assets (they are not ARM code).
+val htpAssets = layout.buildDirectory.dir("generated/htp-assets")
+
 // ABIs to build native code for. Override with -Pspraakie.abis=arm64-v8a for a faster local build.
 val targetAbis: List<String> = (findProperty("spraakie.abis") as String? ?: "arm64-v8a,x86_64")
     .split(",").map { it.trim() }.filter { it.isNotEmpty() }
@@ -120,7 +126,9 @@ android {
                     "-DLLAMA_BUILD_SERVER=OFF",
                     "-DLLAMA_BUILD_APP=OFF",
                     "-DLLAMA_OPENSSL=OFF",
+                    "-DSPRAAKIE_HTP_OUT_DIR=${htpAssets.get().dir("htp").asFile.absolutePath}",
                 )
+                if (hexagonSdk != null) arguments += "-DHEXAGON_SDK_ROOT=$hexagonSdk"
                 cppFlags += "-std=c++17"
             }
         }
@@ -145,6 +153,11 @@ android {
     }
 
     buildTypes {
+        // Test builds install next to the real app (own package name), e.g. to try the NPU on a phone.
+        debug {
+            applicationIdSuffix = ".test"
+            versionNameSuffix = "-test"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -175,6 +188,7 @@ android {
     sourceSets {
         getByName("main") {
             jniLibs.directories.add(sherpaOnnxLibs.get().asFile.absolutePath)
+            assets.directories.add(htpAssets.get().asFile.absolutePath)
         }
     }
 
@@ -210,6 +224,13 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
+}
+
+// The NPU programs are made by the native build; the assets are merged after it.
+tasks.configureEach {
+    if (name.startsWith("merge") && name.endsWith("Assets")) {
+        dependsOn(tasks.matching { it.name.startsWith("externalNativeBuild") })
+    }
 }
 
 // The native build links against the prebuilt sherpa-onnx libraries, and packaging includes them.
