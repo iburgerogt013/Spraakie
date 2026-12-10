@@ -201,6 +201,23 @@ fun AboutScreen(container: AppContainer, onLocalClick: () -> Unit) {
                 }
             }
 
+            var crashReport by remember { mutableStateOf(container.crashReport.text) }
+            crashReport?.let { report ->
+                CrashReportCard(
+                    report = report,
+                    onCopy = { platform.copyToClipboard("Crashrapport Spraakie", report) },
+                    onShare = {
+                        if (!platform.share("Crashrapport Spraakie", report)) {
+                            platform.copyToClipboard("Crashrapport Spraakie", report)
+                        }
+                    },
+                    onDismiss = {
+                        container.crashReport.dismiss()
+                        crashReport = null
+                    },
+                )
+            }
+
             TechnicalCard(engine, platform.deviceDescription)
 
             SectionCard("Licenties en vermeldingen") {
@@ -453,6 +470,29 @@ private fun NpuSetting(engine: EngineInfo, on: Boolean, blocked: Boolean, instal
         trailingContent = { Switch(checked = on, onCheckedChange = onChange) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     )
+}
+
+@Composable
+private fun CrashReportCard(report: String, onCopy: () -> Unit, onShare: () -> Unit, onDismiss: () -> Unit) {
+    var show by remember { mutableStateOf(false) }
+    SectionCard("Vorige keer gestopt") {
+        Column(Modifier.padding(16.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Spraakie stopte de vorige keer onverwacht, of terwijl de GPU of NPU bezig was. Wil je helpen " +
+                    "dit op te lossen? Deel dit rapport met de ontwikkelaar. Er staat niets in van je opnames, " +
+                    "teksten of notities.",
+            )
+            if (show) {
+                Text(report, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { show = !show }) { Text(if (show) "Verbergen" else "Tonen") }
+                TextButton(onClick = onCopy) { Text("Kopiëren") }
+                TextButton(onClick = onShare) { Text("Delen") }
+                TextButton(onClick = onDismiss) { Text("Wissen") }
+            }
+        }
+    }
 }
 
 @Composable

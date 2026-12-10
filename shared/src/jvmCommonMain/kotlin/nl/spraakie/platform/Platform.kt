@@ -3,6 +3,7 @@ package nl.spraakie.platform
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import kotlinx.coroutines.flow.StateFlow
+import nl.spraakie.engine.PreviousExit
 import nl.spraakie.model.NpuEncoderKind
 import java.io.File
 import java.io.InputStream
@@ -44,11 +45,17 @@ interface Platform {
     val npuEncoder: NpuEncoderKind? get() = null
 
     /**
+     * How the app last stopped, if that was after [afterMillis] and the system records it (Android 11
+     * and later); null otherwise.
+     */
+    fun previousExit(afterMillis: Long): PreviousExit? = null
+
+    /**
      * Whether the app last stopped, at a time after [afterMillis], by a crash (true) or otherwise
      * (false: closed by the user, stopped by the system to free memory). Null when the system does
      * not say.
      */
-    fun previousRunCrashed(afterMillis: Long): Boolean? = null
+    fun previousRunCrashed(afterMillis: Long): Boolean? = previousExit(afterMillis)?.crashed
 
     /** Loads a bundled native library by its short name, e.g. "spraakie". */
     fun loadNativeLibrary(name: String)

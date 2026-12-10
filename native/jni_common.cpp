@@ -7,8 +7,11 @@
 #include "whisper.h"
 
 #include <atomic>
+#include <cstdarg>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <mutex>
 #include <string>
@@ -25,6 +28,64 @@
 
 namespace spraakie {
 
+// Messages are also kept in a file, written straight through, so that after a crash the next start
+// can show what the engines were doing (crash report). Limited in size; emptied at each start.
+static std::mutex g_log_mutex;
+static std::FILE * g_log_file = nullptr;
+static size_t g_log_bytes = 0;
+static constexpr size_t kMaxLogBytes = 2u << 20;
+
+static void open_log_file(const std::string & path) {
+    std::lock_guard<std::mutex> lock(g_log_mutex);
+    if (g_log_file != nullptr || path.empty()) return;
+#ifdef _WIN32
+    g_log_file = _wfopen(std::filesystem::u8path(path).wstring().c_str(), L"w");
+#else
+    g_log_file = std::fopen(path.c_str(), "w");
+#endif
+    if (g_log_file != nullptr) std::setvbuf(g_log_file, nullptr, _IONBF, 0);
+}
+
+static void log_to_file(int prio, const char * text) {
+    if (text == nullptr || *text == '\0') return;
+    std::lock_guard<std::mutex> lock(g_log_mutex);
+    if (g_log_file == nullptr || g_log_bytes > kMaxLogBytes) return;
+    const char level = prio >= ANDROID_LOG_ERROR ? 'E' : prio >= ANDROID_LOG_WARN ? 'W' : 'I';
+    const size_t len = std::strlen(text);
+    const bool newline = text[len - 1] == '\n';
+    const int n = std::fprintf(g_log_file, "%c %s%s", level, text, newline ? "" : "\n");
+    if (n > 0) g_log_bytes += (size_t) n;
+}
+
+void log_printf(int prio, const char * fmt, ...) {
+    char buf[1024];
+    va_list args;
+    va_start(args, fmt);
+    std::vsnprintf(buf, sizeof(buf), fmt, args);
+    va_end(args);
+    __android_log_print(prio, SPRAAKIE_TAG, "%s", buf);
+    log_to_file(prio, buf);
+}
+
+// ggml stops the app with a message (GGML_ASSERT, GGML_ABORT); keep that message for the crash report.
+static void on_ggml_abort(const char * message) {
+    log_printf(ANDROID_LOG_ERROR, "ggml abort: %s", message != nullptr ? message : "?");
+}
+
+// An exception nobody catches (e.g. from an NPU driver) ends the app; keep what it said.
+static void on_terminate() {
+    const char * what = "unknown";
+    try {
+        if (auto e = std::current_exception()) std::rethrow_exception(e);
+    } catch (const std::exception & e) {
+        log_printf(ANDROID_LOG_ERROR, "uncaught exception: %s", e.what());
+        std::abort();
+    } catch (...) {
+    }
+    log_printf(ANDROID_LOG_ERROR, "terminate: %s exception", what);
+    std::abort();
+}
+
 static void android_log_callback(ggml_log_level level, const char * text, void * /*user_data*/) {
     int prio = ANDROID_LOG_DEBUG;
     switch (level) {
@@ -35,6 +96,7 @@ static void android_log_callback(ggml_log_level level, const char * text, void *
     }
     if (prio >= ANDROID_LOG_INFO) {
         __android_log_print(prio, SPRAAKIE_TAG, "%s", text);
+        log_to_file(prio, text);
     }
 }
 
@@ -269,10 +331,14 @@ static std::atomic<bool> g_initialized{false};
 
 extern "C" JNIEXPORT void JNICALL
 Java_nl_spraakie_engine_NativeRuntime_nativeInit(JNIEnv * env, jobject /*thiz*/, jstring native_lib_dir, jboolean load_gpu,
-                                                 jboolean load_npu, jstring npu_program_dir) {
+                                                 jboolean load_npu, jstring npu_program_dir, jstring log_file) {
     if (g_initialized.exchange(true)) {
         return;
     }
+    if (log_file != nullptr) spraakie::open_log_file(spraakie::to_utf8(env, log_file));
+    ggml_set_abort_callback(spraakie::on_ggml_abort);
+    std::set_terminate(spraakie::on_terminate);
+    LOGI("Spraakie native start: GPU %s, NPU %s", load_gpu ? "on" : "off", load_npu ? "on" : "off");
     llama_log_set(spraakie::android_log_callback, nullptr);
     whisper_log_set(spraakie::whisper_log_callback, nullptr);
 

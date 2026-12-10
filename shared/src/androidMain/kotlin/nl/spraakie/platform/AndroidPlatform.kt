@@ -12,6 +12,7 @@ import android.os.Build
 import android.provider.OpenableColumns
 import nl.spraakie.audio.AndroidAudioRecorder
 import nl.spraakie.audio.AudioDecoder
+import nl.spraakie.engine.PreviousExit
 import java.io.File
 import java.io.InputStream
 
@@ -35,13 +36,13 @@ class AndroidPlatform(context: Context) : Platform {
      * stopped to free memory is not a crash; a crash in Kotlin or native code, an app that hung (ANR)
      * or a fatal signal is.
      */
-    override fun previousRunCrashed(afterMillis: Long): Boolean? {
+    override fun previousExit(afterMillis: Long): PreviousExit? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return null
-        val last = am.getHistoricalProcessExitReasons(context.packageName, 0, 1).firstOrNull() ?: return null
-        // Leave a margin for the clock resolution of the marker file.
-        if (last.timestamp < afterMillis - 2_000) return null
-        return when (last.reason) {
+        val last = runCatching { am.getHistoricalProcessExitReasons(context.packageName, 0, 1) }
+            .getOrNull()?.firstOrNull() ?: return null
+        if (last.timestamp <= afterMillis) return null
+        val crashed = when (last.reason) {
             ApplicationExitInfo.REASON_CRASH,
             ApplicationExitInfo.REASON_CRASH_NATIVE,
             ApplicationExitInfo.REASON_ANR,
@@ -51,33 +52,68 @@ class AndroidPlatform(context: Context) : Platform {
             ApplicationExitInfo.REASON_UNKNOWN -> null
             else -> false
         }
+        val summary = buildString {
+            appendLine("Gestopt: ${java.util.Date(last.timestamp)}")
+            appendLine("Reden: ${reasonName(last.reason)} (${last.reason}), status ${last.status}")
+            last.description?.takeIf { it.isNotBlank() }?.let { appendLine("Beschrijving: $it") }
+            appendLine("Geheugen: PSS ${last.pss / 1024} MB, RSS ${last.rss / 1024} MB, belang ${last.importance}")
+            val trace = runCatching { last.traceInputStream?.use { traceLines(readAtMost(it, 4 shl 20)) } }.getOrNull()
+            if (!trace.isNullOrEmpty()) {
+                appendLine("Spoor:")
+                trace.forEach { appendLine("  $it") }
+            }
+        }.trimEnd()
+        return PreviousExit(last.timestamp, crashed, summary)
+    }
+
+    private fun readAtMost(input: InputStream, limit: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val chunk = ByteArray(64 * 1024)
+        while (out.size() < limit) {
+            val n = input.read(chunk, 0, minOf(chunk.size, limit - out.size()))
+            if (n < 0) break
+            out.write(chunk, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private fun reasonName(reason: Int): String = when (reason) {
+        ApplicationExitInfo.REASON_EXIT_SELF -> "zelf afgesloten"
+        ApplicationExitInfo.REASON_SIGNALED -> "signaal"
+        ApplicationExitInfo.REASON_LOW_MEMORY -> "te weinig geheugen"
+        ApplicationExitInfo.REASON_CRASH -> "crash (Kotlin)"
+        ApplicationExitInfo.REASON_CRASH_NATIVE -> "crash (native code)"
+        ApplicationExitInfo.REASON_ANR -> "reageerde niet (ANR)"
+        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "starten mislukt"
+        ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "toestemming gewijzigd"
+        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "te veel gebruik van het systeem"
+        ApplicationExitInfo.REASON_USER_REQUESTED -> "door de gebruiker gestopt"
+        ApplicationExitInfo.REASON_USER_STOPPED -> "gebruiker gestopt"
+        ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "afhankelijkheid gestopt"
+        ApplicationExitInfo.REASON_OTHER -> "anders"
+        else -> "onbekend"
     }
 
     /**
-     * The Hexagon NPU programs (libggml-htp-v73…v85.so) ship as assets: they are not ARM code. The NPU
-     * driver loads them from a normal folder, so they are copied to app storage once per app version.
+     * The readable parts of a crash trace (for native crashes a tombstone in protobuf form): the lines
+     * that name a library, an assertion or a signal, enough to see where it went wrong.
      */
-    override fun npuProgramDir(): String? {
-        val names = runCatching { context.assets.list("htp") }.getOrNull()
-            ?.filter { it.startsWith("libggml-htp-") && it.endsWith(".so") }.orEmpty()
-        if (names.isEmpty()) return null
-        val dir = File(context.filesDir, "htp").apply { mkdirs() }
-        val stamp = File(dir, ".version")
-        @Suppress("DEPRECATION")
-        val version = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
-        if (!stamp.exists() || stamp.readText() != version || names.any { !File(dir, it).exists() }) {
-            for (name in names) {
-                val target = File(dir, name)
-                val part = File(dir, "$name.part")
-                context.assets.open("htp/$name").use { input -> part.outputStream().use { input.copyTo(it) } }
-                if (!part.renameTo(target)) {
-                    target.delete()
-                    part.renameTo(target)
-                }
-            }
-            stamp.writeText(version)
+    private fun traceLines(bytes: ByteArray): List<String> {
+        val runs = mutableListOf<String>()
+        val current = StringBuilder()
+        fun flush() {
+            if (current.length >= 5) runs += current.toString().trim()
+            current.setLength(0)
         }
-        return dir.absolutePath
+        for (b in bytes) {
+            val c = b.toInt() and 0xff
+            if (c in 0x20..0x7e) current.append(c.toChar()) else flush()
+        }
+        flush()
+        val keys = listOf(".so", "ggml", "assert", "abort", "signal", "sig", "fault", ".cpp", ".c:", "exception",
+            "error", "spraakie", "whisper", "llama", "opencl", "adreno", "kgsl", "hexagon", "htp", "at ")
+        return runs.filter { line -> keys.any { line.lowercase().contains(it) } }
+            .distinct().take(80).map { it.take(300) }
     }
 
     override fun copyToClipboard(label: String, text: String) {

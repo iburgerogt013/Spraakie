@@ -215,6 +215,7 @@ Java_nl_spraakie_engine_LlamaNative_nativeLoad(JNIEnv * env, jobject /*thiz*/, j
         LOGE("llama: failed to load model %s", path.c_str());
         return 0;
     }
+    LOGI("llama: model loaded on the %s", h->npu ? "NPU" : h->gpu ? "GPU" : "CPU");
     return reinterpret_cast<jlong>(h);
 }
 
@@ -296,6 +297,7 @@ Java_nl_spraakie_engine_LlamaNative_nativeGenerate(
 
     llama_memory_clear(llama_get_memory(h->ctx), true);
 
+    LOGI("llama: generating from %zu tokens on the %s", tokens.size(), h->npu ? "NPU" : h->gpu ? "GPU" : "CPU");
     int rc = decode(h, tokens.data(), (int) tokens.size(), 0, true);
     if (h->abort.load()) return 1;
     if (rc != 0) {

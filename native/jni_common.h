@@ -14,9 +14,17 @@ enum { ANDROID_LOG_DEBUG = 3, ANDROID_LOG_INFO = 4, ANDROID_LOG_WARN = 5, ANDROI
 #endif
 
 #define SPRAAKIE_TAG "SpraakieNative"
+#ifdef SPRAAKIE_FILE_LOG
+// The main library also keeps its messages in a file, for crash reports (see nativeInit).
+namespace spraakie { void log_printf(int prio, const char * fmt, ...); }
+#define LOGI(...) spraakie::log_printf(ANDROID_LOG_INFO,  __VA_ARGS__)
+#define LOGW(...) spraakie::log_printf(ANDROID_LOG_WARN,  __VA_ARGS__)
+#define LOGE(...) spraakie::log_printf(ANDROID_LOG_ERROR, __VA_ARGS__)
+#else
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO,  SPRAAKIE_TAG, __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN,  SPRAAKIE_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, SPRAAKIE_TAG, __VA_ARGS__)
+#endif
 
 namespace spraakie {
 

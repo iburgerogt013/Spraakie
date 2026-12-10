@@ -7,6 +7,7 @@ import nl.spraakie.data.NotesRepository
 import nl.spraakie.data.SettingsRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import nl.spraakie.engine.CrashReport
 import nl.spraakie.engine.GpuGuard
 import nl.spraakie.engine.LlamaEngine
 import nl.spraakie.engine.NativeRuntime
@@ -25,6 +26,9 @@ class AppContainer(val platform: Platform) {
     val notes = NotesRepository(platform.dataDir)
     val models = ModelManager(platform.dataDir, scope, platform.npuEncoder ?: NpuEncoderKind.CORE_ML)
 
+    /** Report of an unexpected stop. Collected first: the guards below clear their markers. */
+    val crashReport = CrashReport(platform.dataDir).also { it.collect(platform) }
+
     /** Switches the GPU off after a crash during GPU work (see [GpuGuard]). */
     val gpuGuard = GpuGuard(platform.dataDir, "gpu", platform::previousRunCrashed)
 
@@ -42,6 +46,7 @@ class AppContainer(val platform: Platform) {
         NativeRuntime.npuAllowed = ::npuEnabled
         NativeRuntime.gpuGuard = gpuGuard
         NativeRuntime.npuGuard = npuGuard
+        NativeRuntime.logFile = crashReport.nativeLog
     }
 
     val whisper = WhisperEngine(platform, ::gpuEnabled, gpuGuard, ::npuEnabled, npuGuard)

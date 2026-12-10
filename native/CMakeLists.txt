@@ -270,6 +270,7 @@ add_library(spraakie SHARED
     llama_jni.cpp)
 
 target_compile_definitions(spraakie PRIVATE
+    SPRAAKIE_FILE_LOG
     SPRAAKIE_LLAMA_VERSION="${SPRAAKIE_LLAMA_TAG}"
     SPRAAKIE_WHISPER_VERSION="${SPRAAKIE_WHISPER_TAG}")
 if(SPRAAKIE_COREML)

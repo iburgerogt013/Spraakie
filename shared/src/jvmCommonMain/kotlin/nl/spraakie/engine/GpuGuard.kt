@@ -19,7 +19,7 @@ class GpuGuard(dir: File, name: String = "gpu", previousRunCrashed: (afterMillis
 
     init {
         if (busyFile.exists()) {
-            if (runCatching { previousRunCrashed(busyFile.lastModified()) }.getOrNull() != false) runCatching { blocked.createNewFile() }
+            if (runCatching { previousRunCrashed(busyFile.lastModified() - 2_000) }.getOrNull() != false) runCatching { blocked.createNewFile() }
             busyFile.delete()
         }
         // A normal exit (window closed during GPU work) is not a crash. A native crash skips this.

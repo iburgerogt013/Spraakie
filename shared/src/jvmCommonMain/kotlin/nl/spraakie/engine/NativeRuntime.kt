@@ -49,6 +49,10 @@ object NativeRuntime {
     @Volatile
     var npuGuard: GpuGuard? = null
 
+    /** File the engines write their messages to while the app runs, for crash reports (set by the app). */
+    @Volatile
+    var logFile: java.io.File? = null
+
     /** Whether the NPU backend was loaded in this process (turning the NPU on later needs a restart). */
     @Volatile
     var npuBackendsLoaded = false
@@ -64,7 +68,7 @@ object NativeRuntime {
             val npuPrograms = if (npu) runCatching { platform.npuProgramDir() }.getOrNull() else null
             gpuGuard.watchOrRun(gpu, prove = false) {
                 npuGuard.watchOrRun(npu, prove = false) {
-                    nativeInit(platform.nativeLibraryDir, gpu, npu, npuPrograms)
+                    nativeInit(platform.nativeLibraryDir, gpu, npu, npuPrograms, logFile?.absolutePath)
                 }
             }
             gpuBackendsLoaded = gpu
@@ -116,7 +120,7 @@ object NativeRuntime {
     private external fun nativeHasOpenVino(): Boolean
     private external fun nativeHasOpenVinoNpu(): Boolean
     private external fun nativeNpuDevice(): String
-    private external fun nativeInit(nativeLibDir: String, loadGpu: Boolean, loadNpu: Boolean, npuProgramDir: String?)
+    private external fun nativeInit(nativeLibDir: String, loadGpu: Boolean, loadNpu: Boolean, npuProgramDir: String?, logFile: String?)
     private external fun nativeGpuDevices(): String
     private external fun nativeSystemInfo(): String
     private external fun nativeLlamaVersion(): String

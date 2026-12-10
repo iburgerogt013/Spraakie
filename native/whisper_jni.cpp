@@ -309,7 +309,10 @@ Java_nl_spraakie_engine_WhisperNative_nativeTranscribe(
     params.abort_callback = should_abort;
     params.abort_callback_user_data = handle;
 
+    LOGI("whisper: transcribing %.1f s on the %s%s", samples.size() / 16000.0, handle->gpu ? "GPU" : "CPU",
+         handle->openvino ? " + NPU encoder" : handle->coreml ? " + Neural Engine" : "");
     const int rc = whisper_full(handle->ctx, params, samples.data(), (int) samples.size());
+    LOGI("whisper: done (%d)", rc);
     if (handle->abort.load()) {
         return cb.java_failed ? -4 : 1;
     }
