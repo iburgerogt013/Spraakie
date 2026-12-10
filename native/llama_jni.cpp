@@ -1,6 +1,7 @@
 // JNI bridge for llama.cpp: on-device text generation used for summaries.
 
 #include "jni_common.h"
+#include "jni_devices.h"
 #include "llama.h"
 
 #include <algorithm>

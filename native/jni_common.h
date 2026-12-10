@@ -2,9 +2,6 @@
 
 #include <jni.h>
 #include <string>
-#include <vector>
-
-#include "ggml-backend.h"
 
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -31,12 +28,6 @@ jbyteArray to_bytes(JNIEnv * env, const std::string & s);
 
 // Length of the longest prefix of `s` that does not end in an incomplete UTF-8 sequence.
 size_t complete_utf8_prefix(const std::string & s);
-
-// The GPUs llama should use (as llama.cpp picks by default, without the NPU); empty when none.
-std::vector<ggml_backend_dev_t> gpu_devices();
-
-// The NPU (Hexagon on Snapdragon phones) when it was loaded and a session on it opens; else nullptr.
-ggml_backend_dev_t npu_device();
 
 // True when nativeInit loaded the GPU backends (acceleration not switched off) and found a GPU.
 bool gpu_available();

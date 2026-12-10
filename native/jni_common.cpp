@@ -1,4 +1,5 @@
 #include "jni_common.h"
+#include "jni_devices.h"
 
 #include "ggml.h"
 #include "ggml-backend.h"

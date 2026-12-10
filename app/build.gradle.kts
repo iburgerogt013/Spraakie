@@ -153,6 +153,11 @@ android {
     }
 
     buildTypes {
+        // Test builds install next to the real app (own package name), e.g. to try the NPU on a phone.
+        debug {
+            applicationIdSuffix = ".test"
+            versionNameSuffix = "-test"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
