@@ -7,7 +7,8 @@ internal object WhisperNative {
         fun onSegment(text: ByteArray, startMs: Long, endMs: Long)
     }
 
-    external fun nativeLoad(modelPath: String): Long
+    external fun nativeLoad(modelPath: String, useGpu: Boolean): Long
+    external fun nativeUsesGpu(handle: Long): Boolean
     external fun nativeFree(handle: Long)
     external fun nativeAbort(handle: Long)
 

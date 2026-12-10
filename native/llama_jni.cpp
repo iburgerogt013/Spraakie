@@ -16,6 +16,7 @@ struct LlamaHandle {
     const llama_vocab * vocab = nullptr;
     llama_batch_ext * batch = nullptr;
     int n_batch = 512;
+    bool gpu = false;
     std::atomic<bool> abort{false};
 };
 
@@ -99,41 +100,67 @@ int decode(LlamaHandle * h, const llama_token * tokens, int n_tokens, llama_pos 
 
 } // namespace
 
-extern "C" JNIEXPORT jlong JNICALL
-Java_nl_spraakie_engine_LlamaNative_nativeLoad(JNIEnv * env, jobject /*thiz*/, jstring model_path, jint n_ctx, jint n_threads) {
-    const std::string path = spraakie::to_utf8(env, model_path);
-
+// Loads the model and creates a context, all layers on the GPU when use_gpu (and a GPU exists),
+// otherwise entirely on the CPU. Returns nullptr on failure.
+static LlamaHandle * load(const std::string & path, int n_ctx, int n_threads, bool use_gpu) {
     llama_model_params mparams = llama_model_default_params();
-    mparams.n_gpu_layers = 0;
-    llama_model * model = llama_model_load_from_file(path.c_str(), mparams);
-    if (model == nullptr) {
-        LOGE("llama: failed to load model %s", path.c_str());
-        return 0;
+    ggml_backend_dev_t no_devices[] = {nullptr};
+    if (use_gpu) {
+        mparams.n_gpu_layers = -1; // all layers
+    } else {
+        mparams.n_gpu_layers = 0;
+        mparams.devices = no_devices; // nothing on a GPU, not even single operations
     }
+    llama_model * model = llama_model_load_from_file(path.c_str(), mparams);
+    if (model == nullptr) return nullptr;
 
     auto * h = new LlamaHandle();
     h->model = model;
     h->vocab = llama_model_get_vocab(model);
+    h->gpu = use_gpu;
 
     const int trained = llama_model_n_ctx_train(model);
-    const int ctx_size = trained > 0 ? std::min((int) n_ctx, trained) : (int) n_ctx;
+    const int ctx_size = trained > 0 ? std::min(n_ctx, trained) : n_ctx;
 
     llama_context_params cparams = llama_context_default_params();
     cparams.n_ctx = (uint32_t) ctx_size;
     cparams.n_batch = (uint32_t) h->n_batch;
     cparams.n_ubatch = (uint32_t) h->n_batch;
-    cparams.n_threads = std::max(1, (int) n_threads);
-    cparams.n_threads_batch = std::max(1, (int) n_threads);
+    cparams.n_threads = std::max(1, n_threads);
+    cparams.n_threads_batch = std::max(1, n_threads);
+    if (!use_gpu) cparams.op_offload = false;
     h->ctx = llama_init_from_model(model, cparams);
     if (h->ctx == nullptr) {
-        LOGE("llama: failed to create context");
         llama_model_free(model);
         delete h;
-        return 0;
+        return nullptr;
     }
     llama_set_abort_callback(h->ctx, should_abort, h);
     h->batch = llama_batch_ext_init(h->ctx);
+    return h;
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_nl_spraakie_engine_LlamaNative_nativeLoad(JNIEnv * env, jobject /*thiz*/, jstring model_path, jint n_ctx, jint n_threads, jboolean use_gpu) {
+    const std::string path = spraakie::to_utf8(env, model_path);
+    const bool gpu = use_gpu && spraakie::gpu_available();
+    LlamaHandle * h = load(path, (int) n_ctx, (int) n_threads, gpu);
+    if (h == nullptr && gpu) {
+        // Usually not enough video memory: run on the CPU instead.
+        LOGW("llama: could not load %s on the GPU, using the CPU", path.c_str());
+        h = load(path, (int) n_ctx, (int) n_threads, false);
+    }
+    if (h == nullptr) {
+        LOGE("llama: failed to load model %s", path.c_str());
+        return 0;
+    }
     return reinterpret_cast<jlong>(h);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_nl_spraakie_engine_LlamaNative_nativeUsesGpu(JNIEnv * /*env*/, jobject /*thiz*/, jlong ptr) {
+    auto * h = reinterpret_cast<LlamaHandle *>(ptr);
+    return h != nullptr && h->gpu;
 }
 
 extern "C" JNIEXPORT void JNICALL

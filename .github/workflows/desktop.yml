@@ -67,11 +67,27 @@ jobs:
 
       - name: Long file paths (Windows)
         if: runner.os == 'Windows'
-        run: git config --global core.longpaths true
+        shell: bash
+        run: |
+          git config --global core.longpaths true
+          # Short native build folder: MSBuild cannot create files past 260 characters.
+          echo "SPRAAKIE_NATIVE_DIR=C:\\snb" >> "$GITHUB_ENV"
 
       - name: Build tools (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build rpm fakeroot
+        # mesa-vulkan-drivers: software Vulkan (lavapipe), so the tests can run the Vulkan backend.
+        run: sudo apt-get update && sudo apt-get install -y ninja-build rpm fakeroot mesa-vulkan-drivers libvulkan1
+
+      # Vulkan GPU backend (Windows x64, Linux): the Vulkan SDK provides the headers and the shader
+      # compiler. The app uses the Vulkan driver of the user's own graphics card at runtime.
+      - name: Vulkan SDK
+        if: matrix.name == 'windows-x64' || matrix.name == 'linux-x64'
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          vulkan_version: latest
+          cache: true
+          install_runtime: false
+          stripdown: true
 
       - name: Build tools (macOS)
         if: runner.os == 'macOS'
@@ -104,9 +120,14 @@ jobs:
           -Arch ${{ matrix.arch }}
           -Out desktopApp/build/compose/binaries/main/msix/Spraakie.msix
 
-      - name: Smoke test (native libraries load)
+      - name: Smoke test (native libraries load; on Linux also the Vulkan backend via lavapipe)
         shell: bash
-        run: ./gradlew :desktopApp:jvmTest --no-daemon
+        run: |
+          if [ "${{ runner.os }}" = Linux ]; then
+            # Use the software Vulkan device (ggml skips it by default) and require that it is found.
+            export GGML_VK_VISIBLE_DEVICES=0 SPRAAKIE_EXPECT_GPU=1
+          fi
+          ./gradlew :desktopApp:jvmTest --no-daemon
 
       - name: Collect files (named per platform) and checksums
         shell: bash

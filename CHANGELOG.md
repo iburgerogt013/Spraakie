@@ -1,5 +1,18 @@
 # Wijzigingen
 
+## 2.1.0 – 10 december 2026
+
+### Nieuw: versnelling met de GPU
+- Transcriberen en samenvatten kunnen nu op de videokaart (GPU), op alle platforms:
+  - **Windows en Linux**: via Vulkan, voor NVIDIA-, AMD- en Intel-videokaarten.
+  - **Mac met Apple-chip**: via Metal.
+  - **Snapdragon** (Windows-laptops met Snapdragon X en Android-telefoons): via OpenCL op de Adreno-GPU.
+- Staat standaard aan: **Over → Instellingen → Versnelling met de GPU**. Daar zie je ook welke GPU Spraakie
+  gebruikt. Zonder geschikte GPU, of met te weinig videogeheugen, gebruikt Spraakie de processor.
+- Veiligheid voorop: loopt Spraakie de eerste keer vast tijdens het gebruik van de GPU (bijvoorbeeld door een
+  oude driver), dan staat de versnelling bij de volgende start vanzelf uit.
+- Alles blijft lokaal: ook op de GPU gaat er niets naar internet.
+
 ## 2.0.2 – 10 december 2026
 
 ### Linux

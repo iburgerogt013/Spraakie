@@ -15,11 +15,23 @@ sealed interface TranscriptionResult {
     data class Failed(val message: String) : TranscriptionResult
 }
 
-/** On-device speech recognition with whisper.cpp. One model is kept in memory at a time. */
-class WhisperEngine(private val platform: Platform) {
+/**
+ * On-device speech recognition with whisper.cpp. One model is kept in memory at a time.
+ * [useGpu] is asked before each model load; the GPU is used when it is on and there is one.
+ */
+class WhisperEngine(
+    private val platform: Platform,
+    private val useGpu: () -> Boolean = { true },
+    private val guard: GpuGuard? = null,
+) {
     private val mutex = Mutex()
     private var handle = 0L
-    private var loadedPath: String? = null
+    private var loadedKey: String? = null
+
+    /** Whether the loaded model runs on the GPU (false before the first load). */
+    @Volatile
+    var onGpu: Boolean = false
+        private set
 
     suspend fun transcribe(
         model: File,
@@ -33,8 +45,23 @@ class WhisperEngine(private val platform: Platform) {
         onSegment: (TranscriptSegment) -> Unit,
     ): TranscriptionResult = mutex.withLock {
         NativeRuntime.ensureLoaded(platform)
-        val h = withContext(Dispatchers.IO) { ensureModel(model) }
-            ?: return@withLock TranscriptionResult.Failed("Het spraakmodel kon niet worden geladen.")
+        val gpu = useGpu()
+        guard.watchOrRun(gpu) { transcribeLocked(model, gpu, pcmFile, language, threads, accurate, wordTimestamps, onProgress, onSegment) }
+    }
+
+    private suspend fun transcribeLocked(
+        model: File,
+        gpu: Boolean,
+        pcmFile: File,
+        language: String,
+        threads: Int,
+        accurate: Boolean,
+        wordTimestamps: Boolean,
+        onProgress: (Int) -> Unit,
+        onSegment: (TranscriptSegment) -> Unit,
+    ): TranscriptionResult {
+        val h = withContext(Dispatchers.IO) { ensureModel(model, gpu) }
+            ?: return TranscriptionResult.Failed("Het spraakmodel kon niet worden geladen.")
 
         val segments = mutableListOf<TranscriptSegment>()
         val callback = object : WhisperNative.Callback {
@@ -50,7 +77,7 @@ class WhisperEngine(private val platform: Platform) {
         val rc = runAbortable(abort = { WhisperNative.nativeAbort(h) }) {
             WhisperNative.nativeTranscribe(h, pcmFile.absolutePath, language, threads, accurate, wordTimestamps, callback)
         }
-        when {
+        return when {
             rc == 1 -> TranscriptionResult.Cancelled
             rc < 0 -> TranscriptionResult.Failed("Transcriptie mislukt (code $rc).")
             else -> TranscriptionResult.Success(joinSegments(segments), segments.toList())
@@ -61,20 +88,22 @@ class WhisperEngine(private val platform: Platform) {
     suspend fun release() = mutex.withLock {
         if (handle != 0L) WhisperNative.nativeFree(handle)
         handle = 0L
-        loadedPath = null
+        loadedKey = null
     }
 
-    private fun ensureModel(model: File): Long? {
-        if (handle != 0L && loadedPath == model.absolutePath) return handle
+    private fun ensureModel(model: File, gpu: Boolean): Long? {
+        val key = "${model.absolutePath}|$gpu"
+        if (handle != 0L && loadedKey == key) return handle
         if (handle != 0L) {
             WhisperNative.nativeFree(handle)
             handle = 0L
-            loadedPath = null
+            loadedKey = null
         }
-        val h = WhisperNative.nativeLoad(model.absolutePath)
+        val h = WhisperNative.nativeLoad(model.absolutePath, gpu)
         if (h == 0L) return null
         handle = h
-        loadedPath = model.absolutePath
+        loadedKey = key
+        onGpu = WhisperNative.nativeUsesGpu(h)
         return h
     }
 

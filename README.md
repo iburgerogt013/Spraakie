@@ -33,7 +33,13 @@ Op een HiDPI-scherm neemt Spraakie de schaal van het bureaublad over (KDE Plasma
 Ctrl 0. De automatische schaal kun je ook zelf vastzetten, bijvoorbeeld `SPRAAKIE_SCALE=1.5 /opt/spraakie/bin/Spraakie`.
 
 Werkgeheugen: 8 GB aanbevolen (4 GB is genoeg voor de kleine modellen). De app gebruikt alle
-processortypes van oud (SSE4.2) tot nieuw (AVX-512, Apple-chip met Metal) en kiest zelf de snelste route.
+processortypes van oud (SSE4.2) tot nieuw (AVX-512) en kiest zelf de snelste route.
+
+**GPU-versnelling** (Over → Instellingen → Versnelling met de GPU, standaard aan): transcriberen en
+samenvatten gaan op de videokaart als die geschikt is: Vulkan op Windows en Linux (NVIDIA, AMD, Intel),
+Metal op een Mac met Apple-chip, OpenCL op Snapdragon (Windows on ARM en Android). Zonder geschikte GPU,
+of als het videogeheugen te klein is, gebruikt Spraakie gewoon de processor. Loopt Spraakie de eerste keer
+vast op de GPU, dan staat de versnelling bij de volgende start vanzelf uit.
 Je notities staan in `%LOCALAPPDATA%\Spraakie` (Windows), `~/Library/Application Support/Spraakie` (macOS)
 of `~/.local/share/spraakie` (Linux).
 
@@ -211,9 +217,13 @@ native/                      C++-brug naar whisper.cpp, llama.cpp (ggml) en sher
 play-store/, microsoft-store/  Winkelteksten, afbeeldingen en stappenplannen
 ```
 
-De native code draait op de CPU (en op de Mac ook op de GPU via Metal). Er worden meerdere CPU-varianten
-van ggml meegeleverd (Android: armv8.0 tot armv9.2; desktop: SSE4.2 tot AVX-512), en de app kiest bij het
-starten de snelste die je apparaat ondersteunt.
+De native code draait op de CPU en, waar mogelijk, op de GPU. Er worden meerdere CPU-varianten van ggml
+meegeleverd (Android: armv8.0 tot armv9.2; desktop: SSE4.2 tot AVX-512), en de app kiest bij het starten de
+snelste die je apparaat ondersteunt. GPU-backends (losse bibliotheken, alleen geladen als ze werken):
+Vulkan (Windows x64, Linux), Metal (macOS Apple-chip), OpenCL met Adreno-kernels (Windows ARM64, Android
+arm64). Bouwen zonder GPU-backends: `-Pspraakie.gpu=false` (desktop). Voor de Vulkan-backend is de
+Vulkan SDK nodig (`glslc`, headers, SPIRV-Headers). Staat het project op Windows in een diepe map, zet
+dan `SPRAAKIE_NATIVE_DIR` op een korte map (bijv. `C:\snb`): MSBuild kan geen paden langer dan 260 tekens maken.
 
 ## Bekende beperkingen
 

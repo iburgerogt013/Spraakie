@@ -2,20 +2,50 @@ package nl.spraakie.engine
 
 import nl.spraakie.platform.Platform
 
+/** A GPU that ggml can use, e.g. "NVIDIA GeForce RTX 4060" via Vulkan. */
+data class GpuDevice(val name: String, val description: String, val memoryMb: Long, val integrated: Boolean) {
+    /** "NVIDIA GeForce RTX 4060 · 8 GB (Vulkan)" */
+    val label: String
+        get() {
+            val api = name.takeWhile { it.isLetter() }.ifBlank { name }
+            val memory = if (memoryMb >= 1024) " · ${(memoryMb + 512) / 1024} GB" else ""
+            return "${description.ifBlank { name }}$memory ($api)"
+        }
+
+    companion object {
+        /** Parses the native list: one device per line, "gpu|igpu<TAB>name<TAB>description<TAB>MiB". */
+        fun parse(text: String): List<GpuDevice> = text.lineSequence().mapNotNull { line ->
+            val f = line.split('\t')
+            if (f.size < 4) null else GpuDevice(f[1], f[2].trim(), f[3].toLongOrNull() ?: 0, f[0] == "igpu")
+        }.toList()
+    }
+}
+
 /**
- * Loads the native inference runtime (llama.cpp + whisper.cpp on a shared ggml).
- * Everything in here runs on the device's own CPU; nothing is sent anywhere.
+ * Loads the native inference runtime (llama.cpp + whisper.cpp on a shared ggml). Everything runs on
+ * this device, on its processor and, where available, its GPU; nothing is sent anywhere.
  */
 object NativeRuntime {
     @Volatile
     private var loaded = false
+
+    /** Decides at load time whether the GPU backends are loaded at all. Set by the app at startup. */
+    @Volatile
+    var gpuAllowed: () -> Boolean = { true }
+
+    /** Whether the GPU backends were loaded in this process (turning the GPU on later needs a restart). */
+    @Volatile
+    var gpuBackendsLoaded = false
+        private set
 
     fun ensureLoaded(platform: Platform) {
         if (loaded) return
         synchronized(this) {
             if (loaded) return
             platform.loadNativeLibrary("spraakie")
-            nativeInit(platform.nativeLibraryDir)
+            val gpu = runCatching { gpuAllowed() }.getOrDefault(false)
+            nativeInit(platform.nativeLibraryDir, gpu)
+            gpuBackendsLoaded = gpu
             loaded = true
         }
     }
@@ -24,7 +54,11 @@ object NativeRuntime {
     fun whisperVersion(): String = nativeWhisperVersion()
     fun systemInfo(): String = nativeSystemInfo()
 
-    private external fun nativeInit(nativeLibDir: String)
+    /** GPUs found in this process, dedicated ones first. Empty when none or when the GPU is off. */
+    fun gpus(): List<GpuDevice> = GpuDevice.parse(nativeGpuDevices()).sortedBy { it.integrated }
+
+    private external fun nativeInit(nativeLibDir: String, loadGpu: Boolean)
+    private external fun nativeGpuDevices(): String
     private external fun nativeSystemInfo(): String
     private external fun nativeLlamaVersion(): String
     private external fun nativeWhisperVersion(): String

@@ -31,6 +31,8 @@ data class Settings(
     val speakerCount: Int = 0,
     /** Desktop zoom in percent, on top of the automatic screen scaling (100 = normal). */
     val zoom: Int = 100,
+    /** Use the GPU (graphics card) for speech recognition and summaries when there is a suitable one. */
+    val gpu: Boolean = true,
 )
 
 class SettingsRepository(file: File) {
@@ -47,6 +49,7 @@ class SettingsRepository(file: File) {
         val diarize = booleanPreferencesKey("diarize")
         val speakerCount = intPreferencesKey("speaker_count")
         val zoom = intPreferencesKey("zoom")
+        val gpu = booleanPreferencesKey("gpu")
     }
 
     val settings: Flow<Settings> = dataStore.data.map { p -> p.toSettings() }
@@ -64,6 +67,7 @@ class SettingsRepository(file: File) {
             diarize = this[Keys.diarize] ?: d.diarize,
             speakerCount = this[Keys.speakerCount] ?: d.speakerCount,
             zoom = this[Keys.zoom] ?: d.zoom,
+            gpu = this[Keys.gpu] ?: d.gpu,
         )
     }
 
@@ -76,6 +80,8 @@ class SettingsRepository(file: File) {
     suspend fun setLastStyle(style: String) = dataStore.edit { it[Keys.lastStyle] = style }
     suspend fun setDiarize(on: Boolean) = dataStore.edit { it[Keys.diarize] = on }
     suspend fun setSpeakerCount(n: Int) = dataStore.edit { it[Keys.speakerCount] = n }
+    suspend fun setGpu(on: Boolean) = dataStore.edit { it[Keys.gpu] = on }
+
     suspend fun setZoom(percent: Int) = dataStore.edit { it[Keys.zoom] = percent.coerceIn(MIN_ZOOM, MAX_ZOOM) }
 
     companion object {

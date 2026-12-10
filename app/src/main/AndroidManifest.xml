@@ -22,6 +22,10 @@
         android:theme="@style/Theme.Spraakie"
         tools:targetApi="36">
 
+        <!-- GPU acceleration on Snapdragon phones: the Adreno OpenCL driver. Optional: without it
+             Spraakie uses the processor. -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
