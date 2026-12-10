@@ -13,6 +13,7 @@ import nl.spraakie.engine.NativeRuntime
 import nl.spraakie.engine.SpeakerDiarizer
 import nl.spraakie.engine.WhisperEngine
 import nl.spraakie.model.ModelManager
+import nl.spraakie.model.NpuEncoderKind
 import nl.spraakie.platform.Platform
 import nl.spraakie.summary.Summarizer
 
@@ -22,7 +23,7 @@ class AppContainer(val platform: Platform) {
 
     val settings = SettingsRepository(platform.settingsFile)
     val notes = NotesRepository(platform.dataDir)
-    val models = ModelManager(platform.dataDir, scope)
+    val models = ModelManager(platform.dataDir, scope, platform.npuEncoder ?: NpuEncoderKind.CORE_ML)
 
     /** Switches the GPU off after a crash during GPU work (see [GpuGuard]). */
     val gpuGuard = GpuGuard(platform.dataDir)
@@ -30,7 +31,7 @@ class AppContainer(val platform: Platform) {
     /** GPU on in the settings and not blocked after a crash. Read when a model is loaded. */
     fun gpuEnabled(): Boolean = !gpuGuard.isBlocked && runBlocking { settings.settings.first().gpu }
 
-    /** The same protection for the NPU: the Neural Engine on a Mac, Hexagon on Snapdragon phones. */
+    /** The same protection for the NPU: the Neural Engine on a Mac, Hexagon on Snapdragon phones, Intel's NPU. */
     val npuGuard = GpuGuard(platform.dataDir, "npu")
 
     /** NPU on in the settings and not blocked after a crash. Read when a model is loaded. */

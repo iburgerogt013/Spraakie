@@ -7,6 +7,7 @@
 #include "whisper.h"
 
 #include <atomic>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <mutex>
@@ -232,6 +233,13 @@ ggml_backend_dev_t npu_device() {
     return usable;
 }
 
+static std::string g_native_dir;
+static bool g_openvino_npu = false;
+
+std::string native_dir() { return g_native_dir; }
+
+bool openvino_npu() { return g_openvino_npu; }
+
 bool gpu_available() {
     for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
         if (is_gpu(ggml_backend_dev_get(i))) return true;
@@ -269,6 +277,7 @@ Java_nl_spraakie_engine_NativeRuntime_nativeInit(JNIEnv * env, jobject /*thiz*/,
     whisper_log_set(spraakie::whisper_log_callback, nullptr);
 
     const std::string dir = spraakie::to_utf8(env, native_lib_dir);
+    spraakie::g_native_dir = dir;
 #ifdef _WIN32
     // Backends loaded from here find the libraries they need (OpenVINO, OpenCL) next to themselves.
     SetDllDirectoryW(std::filesystem::u8path(dir).wstring().c_str());
@@ -290,6 +299,7 @@ Java_nl_spraakie_engine_NativeRuntime_nativeInit(JNIEnv * env, jobject /*thiz*/,
         }
         spraakie::load_backend(dir, "ggml-hexagon");
         if (spraakie::openvino_has_npu(dir)) {
+            spraakie::g_openvino_npu = true;
             spraakie::set_env("GGML_OPENVINO_DEVICE", "NPU");
             spraakie::load_backend(dir, "ggml-openvino");
         }
@@ -330,6 +340,16 @@ Java_nl_spraakie_engine_NativeRuntime_nativeHasOpenVino(JNIEnv * /*env*/, jobjec
 #else
     return JNI_FALSE;
 #endif
+}
+
+// Whether OpenVINO found an Intel NPU (speech recognition can then use an OpenVINO encoder).
+extern "C" JNIEXPORT jboolean JNICALL
+Java_nl_spraakie_engine_NativeRuntime_nativeHasOpenVinoNpu(JNIEnv * /*env*/, jobject /*thiz*/) {
+    // SPRAAKIE_OPENVINO_ENCODER_DEVICE (tests only, e.g. CPU): the encoder path without an NPU.
+#ifdef SPRAAKIE_OPENVINO
+    if (std::getenv("SPRAAKIE_OPENVINO_ENCODER_DEVICE") != nullptr) return JNI_TRUE;
+#endif
+    return spraakie::openvino_npu() ? JNI_TRUE : JNI_FALSE;
 }
 
 // The NPU Spraakie can use (opens a first session on it), as shown to the user, e.g.

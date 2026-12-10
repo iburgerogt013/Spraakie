@@ -110,12 +110,13 @@ abstract class BuildDesktopNative : DefaultTask() {
         fs.delete { delete(out) }
         out.mkdirs()
         // OpenCL.dll / libOpenCL.so: the OpenCL loader (Snapdragon GPU on Windows ARM64; ggml-openvino).
-        val libPattern = Regex("""^(lib)?(spraakie|spraakie-diarize|llama|ggml.*)\.(so|dylib|dll)$|^OpenCL\.dll$|^libOpenCL\.so$""")
+        val libPattern = Regex("""^(lib)?(spraakie|spraakie-diarize|spraakie-openvino|llama|ggml.*)\.(so|dylib|dll)$|^OpenCL\.dll$|^libOpenCL\.so$""")
         build.walkTopDown().filter { it.isFile && !Files.isSymbolicLink(it.toPath()) && libPattern.matches(it.name) }.forEach { it.copyTo(File(out, it.name), true) }
         // Of OpenVINO only what the Intel NPU needs: the core, its C API (to find the NPU), the NPU
-        // plugin and TBB. Not the CPU and GPU plugins (ggml has its own), nor the model importers.
+        // plugin, TBB and the ONNX reader (whisper's encoder). Not the CPU and GPU plugins (ggml has
+        // its own), nor the other model importers.
         if (openVinoDir != null && File(out, System.mapLibraryName("ggml-openvino")).exists()) {
-            val openVinoLibs = Regex("""^(lib)?(openvino|openvino_c|openvino_intel_npu_plugin|tbb(12)?)(\.so(\.\d+)?|\.dll)$""")
+            val openVinoLibs = Regex("""^(lib)?(openvino|openvino_c|openvino_intel_npu_plugin|openvino_onnx_frontend|tbb(12)?)(\.so(\.\d+)?|\.dll)$""")
             File(openVinoDir, "libs").listFiles().orEmpty().filter { openVinoLibs.matches(it.name) }.forEach { it.copyTo(File(out, it.name), true) }
         }
         val sherpaLibs = Regex("""^(lib)?(sherpa-onnx-c-api|onnxruntime|onnxruntime_providers_shared)\.(so|dylib|dll)$""")

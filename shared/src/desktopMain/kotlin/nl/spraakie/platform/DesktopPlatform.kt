@@ -2,6 +2,7 @@ package nl.spraakie.platform
 
 import nl.spraakie.audio.DesktopAudioDecoder
 import nl.spraakie.audio.JavaSoundRecorder
+import nl.spraakie.model.NpuEncoderKind
 import java.awt.Desktop
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
@@ -45,6 +46,14 @@ class DesktopPlatform(
     override val dataDir: File = (dataDirOverride ?: defaultDataDir(os)).apply { mkdirs() }
     override val cacheDir: File = File(dataDir, "cache").apply { mkdirs() }
     override val settingsFile: File get() = File(dataDir, "settings.preferences_pb")
+
+    /** Macs: Core ML (Neural Engine). x64 Windows and Linux: OpenVINO (Intel NPU). */
+    override val npuEncoder: NpuEncoderKind?
+        get() = when {
+            os == DesktopOs.MACOS -> NpuEncoderKind.CORE_ML
+            System.getProperty("os.arch").lowercase() in setOf("amd64", "x86_64") -> NpuEncoderKind.OPEN_VINO
+            else -> null
+        }
 
     /** OpenVINO's cache of compiled NPU programs (Intel NPU). */
     override fun npuProgramDir(): String = File(dataDir, "npu-cache").apply { mkdirs() }.absolutePath

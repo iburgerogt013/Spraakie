@@ -40,9 +40,29 @@ data class ModelSpec(
      * Neural Engine of Macs with an Apple chip. Downloaded only when the user asks for it.
      */
     val coreMlEncoder: ModelPart? = null,
+    /**
+     * Optional ONNX version of a whisper model's encoder, for the NPU of Intel Core Ultra processors
+     * (OpenVINO, Windows and Linux). Downloaded only when the user asks for it.
+     */
+    val openVinoEncoder: ModelPart? = null,
 ) {
+    /** The encoder for [kind] of NPU, when this model has one. */
+    fun npuEncoder(kind: NpuEncoderKind): ModelPart? = when (kind) {
+        NpuEncoderKind.CORE_ML -> coreMlEncoder
+        NpuEncoderKind.OPEN_VINO -> openVinoEncoder
+    }
+
     /** Download size of the model including its extra parts. */
     val totalBytes: Long get() = sizeBytes + parts.sumOf { it.sizeBytes }
+}
+
+/** The kinds of NPU that run a speech model's encoder from a separate download. */
+enum class NpuEncoderKind {
+    /** Core ML: the Neural Engine of Macs with an Apple chip. */
+    CORE_ML,
+
+    /** OpenVINO: the NPU of Intel Core Ultra processors (Windows, Linux). */
+    OPEN_VINO,
 }
 
 /** Attribution texts required or requested by model licences; shown with the model and on the About screen. */
@@ -64,6 +84,14 @@ object ModelCatalog {
         sha256 = sha256,
     )
 
+    // The encoders exported to ONNX (fp16 weights) by Hugging Face's onnx-community, at a fixed revision.
+    private fun openVino(repo: String, revision: String, model: String, sizeBytes: Long, sha256: String) = ModelPart(
+        fileName = "$model-encoder-openvino.onnx",
+        url = "https://huggingface.co/onnx-community/$repo/resolve/$revision/onnx/encoder_model_fp16.onnx",
+        sizeBytes = sizeBytes,
+        sha256 = sha256,
+    )
+
     val speechModels = listOf(
         ModelSpec(
             id = "whisper-tiny",
@@ -77,6 +105,10 @@ object ModelCatalog {
             source = "OpenAI Whisper via whisper.cpp",
             license = "MIT",
             coreMlEncoder = coreMl("ggml-tiny", 15_037_446, "c88cbd2648e1f5415092bcf5256add463a0f19943e6938f46e8d4ffdebd47739"),
+            openVinoEncoder = openVino(
+                "whisper-tiny", "ff4177021cc41f7db950912b73ea4fdf7d01d8e7", "ggml-tiny",
+                16_519_192, "fc4bf9f3fadc450b128c3ef0711a4e61a55797447b6a700abe7fb97d9f549518",
+            ),
         ),
         ModelSpec(
             id = "whisper-base",
@@ -90,6 +122,10 @@ object ModelCatalog {
             source = "OpenAI Whisper via whisper.cpp",
             license = "MIT",
             coreMlEncoder = coreMl("ggml-base", 37_922_638, "7e6ab77041942572f239b5b602f8aaa1c3ed29d73e3d8f20abea03a773541089"),
+            openVinoEncoder = openVino(
+                "whisper-base", "27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c", "ggml-base",
+                41_332_612, "ffba51b20185377c1b89362b1128148d0132de936a32b200af973da2a11a5369",
+            ),
         ),
         ModelSpec(
             id = "whisper-small",
@@ -104,6 +140,10 @@ object ModelCatalog {
             license = "MIT",
             recommended = true,
             coreMlEncoder = coreMl("ggml-small", 163_083_239, "de43fb9fed471e95c19e60ae67575c2bf09e8fb607016da171b06ddad313988b"),
+            openVinoEncoder = openVino(
+                "whisper-small", "36050c46d777d46dc4b5f43f6d90574fc38f8732", "ggml-small",
+                176_607_756, "5549cd8666ff4b694ceb128bfa48b95bdcceec29075cf2c2212f90002cc058de",
+            ),
         ),
         ModelSpec(
             id = "whisper-large-v3-turbo",
@@ -117,6 +157,10 @@ object ModelCatalog {
             source = "OpenAI Whisper via whisper.cpp",
             license = "MIT",
             coreMlEncoder = coreMl("ggml-large-v3-turbo", 1_173_393_014, "84bedfe895bd7b5de6e8e89a0803dfc5addf8c0c5bc4c937451716bf7cf7988a"),
+            openVinoEncoder = openVino(
+                "whisper-large-v3-turbo", "360ebcde2559d60bb474678be3c1de9ef347d01a", "ggml-large-v3-turbo",
+                1_274_342_603, "fdadc70836e6b028fd5e580417c312208dad073d2d01e509e2d127c1373399d8",
+            ),
         ),
     )
 

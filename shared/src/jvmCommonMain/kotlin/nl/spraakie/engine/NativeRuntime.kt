@@ -98,6 +98,12 @@ object NativeRuntime {
         return nativeHasOpenVino()
     }
 
+    /** Whether OpenVINO found an Intel NPU in this process (false when the NPU is off). */
+    fun openVinoNpu(platform: Platform): Boolean {
+        ensureLoaded(platform)
+        return npuBackendsLoaded && nativeHasOpenVinoNpu()
+    }
+
     /**
      * The NPU in use for summaries, e.g. "Qualcomm Hexagon (HTP0)" or "Intel(R) AI Boost (OpenVINO)";
      * null when there is none or the NPU is off. The first call opens a session on the NPU, so call
@@ -108,6 +114,7 @@ object NativeRuntime {
     private external fun nativeHasCoreMl(): Boolean
     private external fun nativeHasHexagon(): Boolean
     private external fun nativeHasOpenVino(): Boolean
+    private external fun nativeHasOpenVinoNpu(): Boolean
     private external fun nativeNpuDevice(): String
     private external fun nativeInit(nativeLibDir: String, loadGpu: Boolean, loadNpu: Boolean, npuProgramDir: String?)
     private external fun nativeGpuDevices(): String

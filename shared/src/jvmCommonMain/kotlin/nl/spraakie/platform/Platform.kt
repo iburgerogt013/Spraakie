@@ -3,6 +3,7 @@ package nl.spraakie.platform
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import kotlinx.coroutines.flow.StateFlow
+import nl.spraakie.model.NpuEncoderKind
 import java.io.File
 import java.io.InputStream
 
@@ -38,6 +39,9 @@ interface Platform {
      * compiles for it, kept so that only the first use is slow. Null where the app has none.
      */
     fun npuProgramDir(): String? = null
+
+    /** Which NPU version of the speech models this build can use, if any (Core ML, OpenVINO). */
+    val npuEncoder: NpuEncoderKind? get() = null
 
     /** Loads a bundled native library by its short name, e.g. "spraakie". */
     fun loadNativeLibrary(name: String)

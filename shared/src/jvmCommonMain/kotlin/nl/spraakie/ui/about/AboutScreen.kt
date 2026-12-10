@@ -417,8 +417,9 @@ private fun GpuSetting(on: Boolean, blocked: Boolean, gpus: List<GpuDevice>?, ne
 
 /**
  * The NPU switch. On a Mac it is the Neural Engine for speech recognition (with a downloaded Core ML
- * version of the speech model); on Snapdragon phones and Intel Core Ultra processors the NPU for
- * summaries.
+ * version of the speech model); on Snapdragon phones the NPU for summaries; on Intel Core Ultra
+ * processors the NPU for summaries and, with a downloaded NPU version of the speech model, for
+ * speech recognition.
  */
 @Composable
 private fun NpuSetting(engine: EngineInfo, on: Boolean, blocked: Boolean, installed: Boolean, onChange: (Boolean) -> Unit) {
@@ -437,8 +438,12 @@ private fun NpuSetting(engine: EngineInfo, on: Boolean, blocked: Boolean, instal
             "met het NPU-stuurprogramma nodig); Spraakie gebruikt de GPU of de processor."
         engine.npu == null -> "Geen geschikte NPU gevonden in ${words.thisOne} (Snapdragon 8 Gen 2 of nieuwer nodig); " +
             "Spraakie gebruikt de GPU of de processor."
-        engine.openVino -> "Sneller samenvatten met de NPU van ${words.thisOne} (${engine.npu}). De eerste keer per " +
-            "model duurt het laden langer. Lukt het niet, dan gebruikt Spraakie de GPU of de processor."
+        engine.openVino && installed -> "Sneller transcriberen en samenvatten met de NPU van ${words.thisOne} " +
+            "(${engine.npu}). De eerste keer per model duurt het laden langer. Lukt het niet, dan gebruikt Spraakie " +
+            "de GPU of de processor."
+        engine.openVino -> "Sneller samenvatten met de NPU van ${words.thisOne} (${engine.npu}). Download bij Modellen " +
+            "de NPU-versie van je spraakmodel om ook sneller te transcriberen. De eerste keer per model duurt het laden " +
+            "langer. Lukt het niet, dan gebruikt Spraakie de GPU of de processor."
         else -> "Sneller samenvatten met de NPU van ${words.thisOne} (${engine.npu}). Lukt dat niet, dan gebruikt " +
             "Spraakie de GPU of de processor."
     }
