@@ -57,6 +57,9 @@ interface Platform {
      */
     fun previousRunCrashed(afterMillis: Long): Boolean? = previousExit(afterMillis)?.crashed
 
+    /** The system's log messages of this app (Android: logcat), for a diagnostic report; null where there are none. */
+    fun systemLog(): String? = null
+
     /** Loads a bundled native library by its short name, e.g. "spraakie". */
     fun loadNativeLibrary(name: String)
 

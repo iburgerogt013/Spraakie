@@ -268,6 +268,9 @@ std::vector<ggml_backend_dev_t> gpu_devices() {
     return gpus;
 }
 
+// Why the NPU could not be used, when a device was found but its session did not open.
+static std::string g_npu_error;
+
 ggml_backend_dev_t npu_device() {
     // Opening the first session on the NPU loads the NPU program; on a phone without a supported
     // Snapdragon this fails (with an exception). Tried once; the session is then kept for use.
@@ -287,8 +290,10 @@ ggml_backend_dev_t npu_device() {
                 }
             } catch (const std::exception & e) {
                 LOGW("NPU %s not usable: %s", ggml_backend_dev_name(dev), e.what());
+                g_npu_error = std::string(ggml_backend_dev_name(dev)) + ": " + e.what();
             } catch (...) {
                 LOGW("NPU %s not usable", ggml_backend_dev_name(dev));
+                g_npu_error = std::string(ggml_backend_dev_name(dev)) + ": unknown error";
             }
         }
     });
@@ -457,6 +462,13 @@ Java_nl_spraakie_engine_NativeRuntime_nativeNpuDevice(JNIEnv * env, jobject /*th
         out = description + " (OpenVINO)";
     }
     return env->NewStringUTF(out.c_str());
+}
+
+// Why the NPU found could not be used (its session did not open); empty when it works or there is none.
+extern "C" JNIEXPORT jstring JNICALL
+Java_nl_spraakie_engine_NativeRuntime_nativeNpuError(JNIEnv * env, jobject /*thiz*/) {
+    spraakie::npu_device();
+    return env->NewStringUTF(spraakie::g_npu_error.c_str());
 }
 
 // The GPUs ggml can use, one per line: "gpu|igpu<TAB>backend device name<TAB>description<TAB>total MiB".

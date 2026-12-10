@@ -72,6 +72,15 @@ class AndroidPlatform(context: Context) : Platform {
         return PreviousExit(last.timestamp, crashed, summary)
     }
 
+    /** The last log messages of this app: Android lets an app read its own part of logcat. */
+    override fun systemLog(): String? = runCatching {
+        val process = ProcessBuilder("logcat", "-d", "-t", "800", "-v", "time", "--pid=${android.os.Process.myPid()}")
+            .redirectErrorStream(true).start()
+        val text = process.inputStream.bufferedReader().use { it.readText() }
+        process.waitFor()
+        text.takeIf { it.isNotBlank() }
+    }.getOrNull()
+
     private fun readAtMost(input: InputStream, limit: Int): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         val chunk = ByteArray(64 * 1024)

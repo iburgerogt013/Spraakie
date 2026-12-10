@@ -89,6 +89,8 @@ private data class EngineInfo(
     val npu: String? = null,
     /** Whether this build can use the NPU of Intel Core Ultra processors (OpenVINO). */
     val openVino: Boolean = false,
+    /** Why an NPU that was found could not be started, if so. */
+    val npuError: String? = null,
 ) {
     /** Whether this build can summarise on an NPU (Snapdragon phones, Intel Core Ultra). */
     val summaryNpu: Boolean get() = hexagon || openVino
@@ -115,6 +117,7 @@ fun AboutScreen(container: AppContainer, onLocalClick: () -> Unit) {
                     NativeRuntime.hasHexagon(platform),
                     if (NativeRuntime.npuBackendsLoaded) NativeRuntime.npu() else null,
                     NativeRuntime.hasOpenVino(platform),
+                    NativeRuntime.npuError(),
                 )
             }.getOrElse { EngineInfo("?", "?", it.message ?: "") }
         }
@@ -218,7 +221,12 @@ fun AboutScreen(container: AppContainer, onLocalClick: () -> Unit) {
                 )
             }
 
-            TechnicalCard(engine, platform.deviceDescription)
+            TechnicalCard(engine, platform.deviceDescription) {
+                scope.launch {
+                    val log = withContext(Dispatchers.IO) { container.crashReport.currentRun(platform) }
+                    if (!platform.share("Logboek Spraakie", log)) platform.copyToClipboard("Logboek Spraakie", log)
+                }
+            }
 
             SectionCard("Licenties en vermeldingen") {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -451,6 +459,8 @@ private fun NpuSetting(engine: EngineInfo, on: Boolean, blocked: Boolean, instal
         apple -> "Download bij Modellen de Neural Engine-versie van je spraakmodel om die te gebruiken."
         !on -> "Uit: samenvatten gebruikt de GPU of de processor."
         !NativeRuntime.npuBackendsLoaded -> "Herstart Spraakie om de NPU te gebruiken."
+        engine.npu == null && engine.npuError != null -> "De NPU van ${words.thisOne} kon niet worden gestart " +
+            "(${engine.npuError}). Spraakie gebruikt de GPU of de processor."
         engine.npu == null && engine.openVino -> "Geen geschikte NPU gevonden in ${words.thisOne} (Intel Core Ultra " +
             "met het NPU-stuurprogramma nodig); Spraakie gebruikt de GPU of de processor."
         engine.npu == null -> "Geen geschikte NPU gevonden in ${words.thisOne} (Snapdragon 8 Gen 2 of nieuwer nodig); " +
@@ -496,7 +506,7 @@ private fun CrashReportCard(report: String, onCopy: () -> Unit, onShare: () -> U
 }
 
 @Composable
-private fun TechnicalCard(engine: EngineInfo?, device: String) {
+private fun TechnicalCard(engine: EngineInfo?, device: String, onShareLog: () -> Unit) {
     var showCpu by remember { mutableStateOf(false) }
     SectionCard("Techniek") {
         Column(Modifier.animateContentSize()) {
@@ -526,6 +536,7 @@ private fun TechnicalCard(engine: EngineInfo?, device: String) {
                     engine == null -> "…"
                     engine.neuralEngine -> "Apple Neural Engine (Core ML)"
                     engine.npu != null -> engine.npu
+                    engine.npuError != null -> "kon niet worden gestart: ${engine.npuError}"
                     engine.summaryNpu && NativeRuntime.npuBackendsLoaded -> "geen geschikte gevonden"
                     engine.summaryNpu -> "uitgezet"
                     else -> "geen ondersteuning in deze versie"
@@ -544,6 +555,17 @@ private fun TechnicalCard(engine: EngineInfo?, device: String) {
             )
             TextButton(onClick = { showCpu = !showCpu }, modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)) {
                 Text(if (showCpu) "Verbergen" else "Tonen")
+            }
+            HorizontalDivider()
+            ListItem(
+                headlineContent = { Text("Logboek") },
+                supportingContent = {
+                    Text("Werkt iets niet? Deel het logboek met de ontwikkelaar. Er staat niets in van je opnames, teksten of notities.")
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+            TextButton(onClick = onShareLog, modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)) {
+                Text("Logboek delen")
             }
         }
     }

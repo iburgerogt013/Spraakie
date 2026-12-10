@@ -119,7 +119,15 @@ object NativeRuntime {
     private external fun nativeHasHexagon(): Boolean
     private external fun nativeHasOpenVino(): Boolean
     private external fun nativeHasOpenVinoNpu(): Boolean
+    /**
+     * Why an NPU that was found could not be used (e.g. its program did not load); null when it works,
+     * when there is none or when the NPU is off. Call after [npu].
+     */
+    fun npuError(): String? = if (!npuBackendsLoaded) null else nativeNpuError().takeIf { it.isNotBlank() }
+        ?.replace(" (see log for details)", "")?.replace("ggml-hex: ", "")
+
     private external fun nativeNpuDevice(): String
+    private external fun nativeNpuError(): String
     private external fun nativeInit(nativeLibDir: String, loadGpu: Boolean, loadNpu: Boolean, npuProgramDir: String?, logFile: String?)
     private external fun nativeGpuDevices(): String
     private external fun nativeSystemInfo(): String

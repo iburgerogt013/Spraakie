@@ -20,6 +20,22 @@ class CrashReport(private val dir: File) {
     /** The report of the last unexpected stop, or null. */
     val text: String? get() = runCatching { file.readText() }.getOrNull()?.takeIf { it.isNotBlank() }
 
+    /**
+     * A report of the current run, to pass on when something does not work without a crash (e.g.
+     * the NPU does not start): the engines' messages and the system's log of the app.
+     */
+    fun currentRun(platform: Platform): String = buildString {
+        appendLine("Spraakie ${BuildInfo.VERSION_NAME} (build ${BuildInfo.VERSION_CODE}), ${platform.deviceDescription}")
+        appendLine()
+        appendLine("Meldingen van Spraakie:")
+        runCatching { nativeLog.readLines() }.getOrDefault(emptyList()).takeLast(200).forEach { appendLine(it) }
+        platform.systemLog()?.let { log ->
+            appendLine()
+            appendLine("Logboek van het systeem:")
+            log.lines().takeLast(600).forEach { appendLine(it) }
+        }
+    }.take(60_000)
+
     fun dismiss() {
         file.delete()
     }
