@@ -30,18 +30,21 @@ class AppContainer(val platform: Platform) {
     /** GPU on in the settings and not blocked after a crash. Read when a model is loaded. */
     fun gpuEnabled(): Boolean = !gpuGuard.isBlocked && runBlocking { settings.settings.first().gpu }
 
-    /** The same protection for the Neural Engine (Core ML on a Mac). */
+    /** The same protection for the NPU: the Neural Engine on a Mac, Hexagon on Snapdragon phones. */
     val npuGuard = GpuGuard(platform.dataDir, "npu")
 
-    /** Neural Engine on in the settings and not blocked after a crash. Read when a model is loaded. */
+    /** NPU on in the settings and not blocked after a crash. Read when a model is loaded. */
     fun npuEnabled(): Boolean = !npuGuard.isBlocked && runBlocking { settings.settings.first().npu }
 
     init {
         NativeRuntime.gpuAllowed = ::gpuEnabled
+        NativeRuntime.npuAllowed = ::npuEnabled
+        NativeRuntime.gpuGuard = gpuGuard
+        NativeRuntime.npuGuard = npuGuard
     }
 
     val whisper = WhisperEngine(platform, ::gpuEnabled, gpuGuard, ::npuEnabled, npuGuard)
-    val llama = LlamaEngine(platform, ::gpuEnabled, gpuGuard)
+    val llama = LlamaEngine(platform, ::gpuEnabled, gpuGuard, ::npuEnabled, npuGuard)
     val diarizer = SpeakerDiarizer(platform)
     val summarizer = Summarizer(llama, models)
 }

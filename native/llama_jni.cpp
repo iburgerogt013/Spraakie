@@ -17,8 +17,11 @@ struct LlamaHandle {
     llama_batch_ext * batch = nullptr;
     int n_batch = 512;
     bool gpu = false;
+    bool npu = false;
     std::atomic<bool> abort{false};
 };
+
+enum class Accel { CPU, GPU, NPU };
 
 // Called from compute threads: must not touch JNI.
 bool should_abort(void * user_data) {
@@ -100,24 +103,26 @@ int decode(LlamaHandle * h, const llama_token * tokens, int n_tokens, llama_pos 
 
 } // namespace
 
-// Loads the model and creates a context, all layers on the GPU when use_gpu (and a GPU exists),
-// otherwise entirely on the CPU. Returns nullptr on failure.
-static LlamaHandle * load(const std::string & path, int n_ctx, int n_threads, bool use_gpu) {
+// Loads the model and creates a context: all layers on the NPU or on the GPU(s), or entirely on the
+// CPU. The devices are always named explicitly, so the GPU and the NPU are never mixed.
+// Returns nullptr on failure.
+static LlamaHandle * load(const std::string & path, int n_ctx, int n_threads, Accel accel) {
     llama_model_params mparams = llama_model_default_params();
-    ggml_backend_dev_t no_devices[] = {nullptr};
-    if (use_gpu) {
-        mparams.n_gpu_layers = -1; // all layers
-    } else {
-        mparams.n_gpu_layers = 0;
-        mparams.devices = no_devices; // nothing on a GPU, not even single operations
-    }
+    std::vector<ggml_backend_dev_t> devices;
+    if (accel == Accel::NPU) devices.push_back(spraakie::npu_device());
+    if (accel == Accel::GPU) devices = spraakie::gpu_devices();
+    devices.push_back(nullptr);
+    const bool use_gpu = accel != Accel::CPU;
+    mparams.devices = devices.data(); // CPU: none, so nothing runs elsewhere, not even single operations
+    mparams.n_gpu_layers = use_gpu ? -1 : 0; // all layers
     llama_model * model = llama_model_load_from_file(path.c_str(), mparams);
     if (model == nullptr) return nullptr;
 
     auto * h = new LlamaHandle();
     h->model = model;
     h->vocab = llama_model_get_vocab(model);
-    h->gpu = use_gpu;
+    h->gpu = accel == Accel::GPU;
+    h->npu = accel == Accel::NPU;
 
     const int trained = llama_model_n_ctx_train(model);
     const int ctx_size = trained > 0 ? std::min(n_ctx, trained) : n_ctx;
@@ -141,14 +146,22 @@ static LlamaHandle * load(const std::string & path, int n_ctx, int n_threads, bo
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_nl_spraakie_engine_LlamaNative_nativeLoad(JNIEnv * env, jobject /*thiz*/, jstring model_path, jint n_ctx, jint n_threads, jboolean use_gpu) {
+Java_nl_spraakie_engine_LlamaNative_nativeLoad(JNIEnv * env, jobject /*thiz*/, jstring model_path, jint n_ctx, jint n_threads,
+                                               jboolean use_gpu, jboolean use_npu) {
     const std::string path = spraakie::to_utf8(env, model_path);
-    const bool gpu = use_gpu && spraakie::gpu_available();
-    LlamaHandle * h = load(path, (int) n_ctx, (int) n_threads, gpu);
-    if (h == nullptr && gpu) {
-        // Usually not enough video memory: run on the CPU instead.
-        LOGW("llama: could not load %s on the GPU, using the CPU", path.c_str());
-        h = load(path, (int) n_ctx, (int) n_threads, false);
+    LlamaHandle * h = nullptr;
+    // NPU first, then GPU, then CPU: each step down when the previous one cannot load the model
+    // (unsupported, or not enough memory).
+    if (use_npu && spraakie::npu_device() != nullptr) {
+        h = load(path, (int) n_ctx, (int) n_threads, Accel::NPU);
+        if (h == nullptr) LOGW("llama: could not load %s on the NPU", path.c_str());
+    }
+    if (h == nullptr && use_gpu && spraakie::gpu_available()) {
+        h = load(path, (int) n_ctx, (int) n_threads, Accel::GPU);
+        if (h == nullptr) LOGW("llama: could not load %s on the GPU", path.c_str());
+    }
+    if (h == nullptr) {
+        h = load(path, (int) n_ctx, (int) n_threads, Accel::CPU);
     }
     if (h == nullptr) {
         LOGE("llama: failed to load model %s", path.c_str());
@@ -161,6 +174,12 @@ extern "C" JNIEXPORT jboolean JNICALL
 Java_nl_spraakie_engine_LlamaNative_nativeUsesGpu(JNIEnv * /*env*/, jobject /*thiz*/, jlong ptr) {
     auto * h = reinterpret_cast<LlamaHandle *>(ptr);
     return h != nullptr && h->gpu;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_nl_spraakie_engine_LlamaNative_nativeUsesNpu(JNIEnv * /*env*/, jobject /*thiz*/, jlong ptr) {
+    auto * h = reinterpret_cast<LlamaHandle *>(ptr);
+    return h != nullptr && h->npu;
 }
 
 extern "C" JNIEXPORT void JNICALL

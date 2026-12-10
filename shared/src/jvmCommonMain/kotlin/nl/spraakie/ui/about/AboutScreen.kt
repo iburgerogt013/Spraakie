@@ -83,6 +83,10 @@ private data class EngineInfo(
     val gpus: List<GpuDevice> = emptyList(),
     /** Whether this build can use the Neural Engine (Core ML on a Mac with an Apple chip). */
     val neuralEngine: Boolean = false,
+    /** Whether this build can use the Hexagon NPU (Snapdragon phones). */
+    val hexagon: Boolean = false,
+    /** The NPU found for summaries (Hexagon), null when none or switched off. */
+    val npu: String? = null,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -103,6 +107,8 @@ fun AboutScreen(container: AppContainer, onLocalClick: () -> Unit) {
                     container.diarizer.version(),
                     NativeRuntime.gpus(),
                     NativeRuntime.hasNeuralEngine(platform),
+                    NativeRuntime.hasHexagon(platform),
+                    if (NativeRuntime.npuBackendsLoaded) NativeRuntime.npu() else null,
                 )
             }.getOrElse { EngineInfo("?", "?", it.message ?: "") }
         }
@@ -154,12 +160,13 @@ fun AboutScreen(container: AppContainer, onLocalClick: () -> Unit) {
                     }
                     scope.launch { container.settings.setGpu(on) }
                 }
-                if (engine?.neuralEngine == true) {
+                if (engine?.neuralEngine == true || engine?.hexagon == true) {
                     HorizontalDivider()
                     val states by container.models.states.collectAsStateWithLifecycle()
                     val speech = container.models.spec(settings.speechModelId)
                     var npuBlocked by remember { mutableStateOf(container.npuGuard.isBlocked) }
                     NpuSetting(
+                        engine = engine!!,
                         on = settings.npu && !npuBlocked,
                         blocked = npuBlocked,
                         installed = speech != null && states[container.models.encoderKey(speech)] is ModelState.Installed,
@@ -401,17 +408,30 @@ private fun GpuSetting(on: Boolean, blocked: Boolean, gpus: List<GpuDevice>?, ne
     )
 }
 
+/**
+ * The NPU switch. On a Mac it is the Neural Engine for speech recognition (with a downloaded Core ML
+ * version of the speech model); on Snapdragon phones the Hexagon NPU for summaries.
+ */
 @Composable
-private fun NpuSetting(on: Boolean, blocked: Boolean, installed: Boolean, onChange: (Boolean) -> Unit) {
+private fun NpuSetting(engine: EngineInfo, on: Boolean, blocked: Boolean, installed: Boolean, onChange: (Boolean) -> Unit) {
+    val words = LocalDeviceWords.current
+    val apple = engine.neuralEngine
+    val name = if (apple) "de Neural Engine" else "de NPU"
     val text = when {
-        blocked -> "Uitgezet omdat Spraakie vastliep tijdens het gebruik van de Neural Engine. " +
+        blocked -> "Uitgezet omdat Spraakie vastliep tijdens het gebruik van $name. " +
             "Zet de schakelaar aan om het opnieuw te proberen."
-        !on -> "Uit: spraakherkenning gebruikt de GPU of de processor."
-        installed -> "Spraakherkenning gebruikt de Neural Engine van je Mac."
-        else -> "Download bij Modellen de Neural Engine-versie van je spraakmodel om die te gebruiken."
+        apple && !on -> "Uit: spraakherkenning gebruikt de GPU of de processor."
+        apple && installed -> "Spraakherkenning gebruikt de Neural Engine van je Mac."
+        apple -> "Download bij Modellen de Neural Engine-versie van je spraakmodel om die te gebruiken."
+        !on -> "Uit: samenvatten gebruikt de GPU of de processor."
+        !NativeRuntime.npuBackendsLoaded -> "Herstart Spraakie om de NPU te gebruiken."
+        engine.npu == null -> "Geen geschikte NPU gevonden in ${words.thisOne} (Snapdragon 8 Gen 2 of nieuwer nodig); " +
+            "Spraakie gebruikt de GPU of de processor."
+        else -> "Sneller samenvatten met de NPU van ${words.thisOne} (${engine.npu}). Lukt dat niet, dan gebruikt " +
+            "Spraakie de GPU of de processor."
     }
     ListItem(
-        headlineContent = { Text("Versnelling met de Neural Engine") },
+        headlineContent = { Text(if (apple) "Versnelling met de Neural Engine" else "Versnelling met de NPU") },
         supportingContent = { Text(text) },
         trailingContent = { Switch(checked = on, onCheckedChange = onChange) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -448,6 +468,9 @@ private fun TechnicalCard(engine: EngineInfo?, device: String) {
                 when {
                     engine == null -> "…"
                     engine.neuralEngine -> "Apple Neural Engine (Core ML)"
+                    engine.npu != null -> engine.npu
+                    engine.hexagon && NativeRuntime.npuBackendsLoaded -> "geen geschikte gevonden"
+                    engine.hexagon -> "uitgezet"
                     else -> "geen ondersteuning in deze versie"
                 },
             )

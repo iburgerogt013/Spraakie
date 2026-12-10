@@ -25,6 +25,8 @@
         <!-- GPU acceleration on Snapdragon phones: the Adreno OpenCL driver. Optional: without it
              Spraakie uses the processor. -->
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <!-- Qualcomm's driver for the Hexagon NPU (Snapdragon); used for summaries when present. -->
+        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
 
         <activity
             android:name=".MainActivity"

@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstring>
 #include <filesystem>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -88,9 +89,72 @@ static void load_cpu_backend_only(const std::string & dir) {
     }
 }
 
+// Loads the backend library `name` (e.g. "ggml-vulkan") from `dir` when this build has it.
+static void load_backend(const std::string & dir, const char * name) {
+    namespace fs = std::filesystem;
+#ifdef _WIN32
+    const fs::path path = fs::u8path(dir) / fs::u8path(std::string(name) + ".dll");
+#else
+    const fs::path path = fs::u8path(dir) / fs::u8path("lib" + std::string(name) + ".so");
+#endif
+    std::error_code ec;
+    if (!fs::exists(path, ec)) return;
+    LOGI("Loading %s", path.u8string().c_str());
+    if (ggml_backend_load(path.u8string().c_str()) == nullptr) {
+        LOGW("%s did not load (no suitable device or driver)", name);
+    }
+}
+
+// The Hexagon NPU registers itself as a GPU-type device; Spraakie treats it separately.
+static bool is_npu(ggml_backend_dev_t dev) {
+    ggml_backend_reg_t reg = ggml_backend_dev_backend_reg(dev);
+    const char * name = reg != nullptr ? ggml_backend_reg_name(reg) : nullptr;
+    return name != nullptr && std::strcmp(name, "HTP") == 0;
+}
+
 static bool is_gpu(ggml_backend_dev_t dev) {
     const auto t = ggml_backend_dev_type(dev);
-    return t == GGML_BACKEND_DEVICE_TYPE_GPU || t == GGML_BACKEND_DEVICE_TYPE_IGPU;
+    return (t == GGML_BACKEND_DEVICE_TYPE_GPU || t == GGML_BACKEND_DEVICE_TYPE_IGPU) && !is_npu(dev);
+}
+
+std::vector<ggml_backend_dev_t> gpu_devices() {
+    // As llama.cpp chooses by default: every dedicated GPU, else the first integrated one.
+    std::vector<ggml_backend_dev_t> gpus;
+    ggml_backend_dev_t integrated = nullptr;
+    for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
+        ggml_backend_dev_t dev = ggml_backend_dev_get(i);
+        if (!is_gpu(dev)) continue;
+        if (ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_GPU) gpus.push_back(dev);
+        else if (integrated == nullptr) integrated = dev;
+    }
+    if (gpus.empty() && integrated != nullptr) gpus.push_back(integrated);
+    return gpus;
+}
+
+ggml_backend_dev_t npu_device() {
+    // Opening the first session on the NPU loads the NPU program; on a phone without a supported
+    // Snapdragon this fails (with an exception). Tried once; the session is then kept for use.
+    static std::once_flag once;
+    static ggml_backend_dev_t usable = nullptr;
+    std::call_once(once, [] {
+        for (size_t i = 0; i < ggml_backend_dev_count() && usable == nullptr; ++i) {
+            ggml_backend_dev_t dev = ggml_backend_dev_get(i);
+            if (!is_npu(dev)) continue;
+            try {
+                ggml_backend_t backend = ggml_backend_dev_init(dev, nullptr);
+                if (backend != nullptr) {
+                    ggml_backend_free(backend);
+                    usable = dev;
+                    LOGI("NPU ready: %s (%s)", ggml_backend_dev_name(dev), ggml_backend_dev_description(dev));
+                }
+            } catch (const std::exception & e) {
+                LOGW("NPU %s not usable: %s", ggml_backend_dev_name(dev), e.what());
+            } catch (...) {
+                LOGW("NPU %s not usable", ggml_backend_dev_name(dev));
+            }
+        }
+    });
+    return usable;
 }
 
 bool gpu_available() {
@@ -101,12 +165,16 @@ bool gpu_available() {
 }
 
 int whisper_gpu_index() {
+    // whisper counts every GPU-type device, the NPU included, but should never pick the NPU.
     int index = 0, integrated = -1;
     for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
         ggml_backend_dev_t dev = ggml_backend_dev_get(i);
-        if (!is_gpu(dev)) continue;
-        if (ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_GPU) return index;
-        if (integrated < 0) integrated = index;
+        const auto t = ggml_backend_dev_type(dev);
+        if (t != GGML_BACKEND_DEVICE_TYPE_GPU && t != GGML_BACKEND_DEVICE_TYPE_IGPU) continue;
+        if (!is_npu(dev)) {
+            if (t == GGML_BACKEND_DEVICE_TYPE_GPU) return index;
+            if (integrated < 0) integrated = index;
+        }
         ++index;
     }
     return integrated;
@@ -117,7 +185,8 @@ int whisper_gpu_index() {
 static std::atomic<bool> g_initialized{false};
 
 extern "C" JNIEXPORT void JNICALL
-Java_nl_spraakie_engine_NativeRuntime_nativeInit(JNIEnv * env, jobject /*thiz*/, jstring native_lib_dir, jboolean load_gpu) {
+Java_nl_spraakie_engine_NativeRuntime_nativeInit(JNIEnv * env, jobject /*thiz*/, jstring native_lib_dir, jboolean load_gpu,
+                                                 jboolean load_npu, jstring npu_program_dir) {
     if (g_initialized.exchange(true)) {
         return;
     }
@@ -125,11 +194,24 @@ Java_nl_spraakie_engine_NativeRuntime_nativeInit(JNIEnv * env, jobject /*thiz*/,
     whisper_log_set(spraakie::whisper_log_callback, nullptr);
 
     const std::string dir = spraakie::to_utf8(env, native_lib_dir);
+    // Only what is switched on is loaded, so a broken GPU or NPU driver cannot affect the app otherwise.
+    spraakie::load_cpu_backend_only(dir);
     if (load_gpu) {
-        LOGI("Loading ggml backends from %s", dir.c_str());
-        ggml_backend_load_all_from_path(dir.c_str());
-    } else {
-        spraakie::load_cpu_backend_only(dir);
+        for (const char * name : {"ggml-vulkan", "ggml-opencl", "ggml-metal"}) {
+            spraakie::load_backend(dir, name);
+        }
+    }
+    if (load_npu) {
+        // Where the NPU driver finds the programs that run on the NPU itself (Android: app files).
+        const std::string programs = npu_program_dir != nullptr ? spraakie::to_utf8(env, npu_program_dir) : "";
+        if (!programs.empty()) {
+#ifdef _WIN32
+            SetEnvironmentVariableA("GGML_HEXAGON_LIBHTP_DIR", programs.c_str());
+#else
+            setenv("GGML_HEXAGON_LIBHTP_DIR", programs.c_str(), 1);
+#endif
+        }
+        spraakie::load_backend(dir, "ggml-hexagon");
     }
     llama_backend_init();
 
@@ -147,6 +229,27 @@ Java_nl_spraakie_engine_NativeRuntime_nativeHasCoreMl(JNIEnv * /*env*/, jobject 
 #else
     return JNI_FALSE;
 #endif
+}
+
+// Whether this build can use the Hexagon NPU of Snapdragon phones.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_nl_spraakie_engine_NativeRuntime_nativeHasHexagon(JNIEnv * /*env*/, jobject /*thiz*/) {
+#ifdef SPRAAKIE_HEXAGON
+    return JNI_TRUE;
+#else
+    return JNI_FALSE;
+#endif
+}
+
+// The NPU Spraakie can use (opens a first session on it): "name<TAB>description", or "" when none.
+extern "C" JNIEXPORT jstring JNICALL
+Java_nl_spraakie_engine_NativeRuntime_nativeNpuDevice(JNIEnv * env, jobject /*thiz*/) {
+    ggml_backend_dev_t dev = spraakie::npu_device();
+    std::string out;
+    if (dev != nullptr) {
+        out = std::string(ggml_backend_dev_name(dev)) + "\t" + ggml_backend_dev_description(dev);
+    }
+    return env->NewStringUTF(out.c_str());
 }
 
 // The GPUs ggml can use, one per line: "gpu|igpu<TAB>backend device name<TAB>description<TAB>total MiB".

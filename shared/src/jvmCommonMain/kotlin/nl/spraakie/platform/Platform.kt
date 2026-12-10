@@ -32,6 +32,12 @@ interface Platform {
     /** True where the user can zoom the whole interface (desktop windows). */
     val supportsZoom: Boolean get() = false
 
+    /**
+     * Folder with the programs that run on the NPU itself (Hexagon, Snapdragon phones), ready for the
+     * NPU driver; null where the app has none.
+     */
+    fun npuProgramDir(): String? = null
+
     /** Loads a bundled native library by its short name, e.g. "spraakie". */
     fun loadNativeLibrary(name: String)
 

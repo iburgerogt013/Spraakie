@@ -38,14 +38,37 @@ object NativeRuntime {
     var gpuBackendsLoaded = false
         private set
 
+    /** Decides at load time whether the NPU backend (Snapdragon phones) is loaded. Set by the app. */
+    @Volatile
+    var npuAllowed: () -> Boolean = { true }
+
+    /** Crash protection while the GPU and NPU drivers load (set by the app). */
+    @Volatile
+    var gpuGuard: GpuGuard? = null
+
+    @Volatile
+    var npuGuard: GpuGuard? = null
+
+    /** Whether the NPU backend was loaded in this process (turning the NPU on later needs a restart). */
+    @Volatile
+    var npuBackendsLoaded = false
+        private set
+
     fun ensureLoaded(platform: Platform) {
         if (loaded) return
         synchronized(this) {
             if (loaded) return
             platform.loadNativeLibrary("spraakie")
             val gpu = runCatching { gpuAllowed() }.getOrDefault(false)
-            nativeInit(platform.nativeLibraryDir, gpu)
+            val npu = runCatching { npuAllowed() }.getOrDefault(false)
+            val npuPrograms = if (npu) runCatching { platform.npuProgramDir() }.getOrNull() else null
+            gpuGuard.watchOrRun(gpu, prove = false) {
+                npuGuard.watchOrRun(npu, prove = false) {
+                    nativeInit(platform.nativeLibraryDir, gpu, npu, npuPrograms)
+                }
+            }
             gpuBackendsLoaded = gpu
+            npuBackendsLoaded = npu
             loaded = true
         }
     }
@@ -63,8 +86,25 @@ object NativeRuntime {
         return nativeHasCoreMl()
     }
 
+    /** Whether this build can use the Hexagon NPU of Snapdragon phones. */
+    fun hasHexagon(platform: Platform): Boolean {
+        ensureLoaded(platform)
+        return nativeHasHexagon()
+    }
+
+    /**
+     * The NPU in use for summaries, e.g. "Qualcomm Hexagon (HTP0)"; null when there is none or the
+     * NPU is off. The first call opens a session on the NPU, so call it off the main thread.
+     */
+    fun npu(): String? = npuGuard.watchOrRun(npuBackendsLoaded, prove = false) { nativeNpuDevice() }.takeIf { it.isNotBlank() }?.let { line ->
+        val (name, description) = (line.split('\t') + "").take(2)
+        "Qualcomm ${description.ifBlank { "NPU" }} ($name)"
+    }
+
     private external fun nativeHasCoreMl(): Boolean
-    private external fun nativeInit(nativeLibDir: String, loadGpu: Boolean)
+    private external fun nativeHasHexagon(): Boolean
+    private external fun nativeNpuDevice(): String
+    private external fun nativeInit(nativeLibDir: String, loadGpu: Boolean, loadNpu: Boolean, npuProgramDir: String?)
     private external fun nativeGpuDevices(): String
     private external fun nativeSystemInfo(): String
     private external fun nativeLlamaVersion(): String

@@ -132,8 +132,47 @@ if(SPRAAKIE_OPENCL)
     set(GGML_OPENCL_ADRENO_BIN_KERNELS_FETCH OFF CACHE BOOL "" FORCE)
 endif()
 
+# ---------------------------------------------------------------------------
+# NPU on Android: the Hexagon NPU of Snapdragon phones (8 Gen 2 and newer) via ggml-hexagon. Needs
+# Qualcomm's Hexagon SDK at build time (-DHEXAGON_SDK_ROOT=...; without it the app is built without
+# NPU support). Builds libggml-hexagon.so (loaded only when the NPU is switched on) and the programs
+# that run on the NPU itself (libggml-htp-v73…v85.so, one per Hexagon generation), which the app
+# ships as assets and hands to the NPU driver at runtime.
+# ---------------------------------------------------------------------------
+option(SPRAAKIE_NPU "Build the NPU support" ON)
+set(SPRAAKIE_HEXAGON OFF)
+if(SPRAAKIE_NPU AND ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a" AND HEXAGON_SDK_ROOT)
+    set(SPRAAKIE_HEXAGON ON)
+    set(GGML_HEXAGON ON CACHE BOOL "" FORCE)
+    set(PREBUILT_LIB_DIR "android_aarch64" CACHE STRING "" FORCE)
+    if(NOT HEXAGON_TOOLS_ROOT)
+        file(GLOB SPRAAKIE_HEXAGON_TOOLS LIST_DIRECTORIES true "${HEXAGON_SDK_ROOT}/tools/HEXAGON_Tools/*")
+        list(GET SPRAAKIE_HEXAGON_TOOLS 0 SPRAAKIE_HEXAGON_TOOLS_DIR)
+        set(HEXAGON_TOOLS_ROOT "${SPRAAKIE_HEXAGON_TOOLS_DIR}" CACHE PATH "" FORCE)
+    endif()
+    message(STATUS "Hexagon NPU: SDK ${HEXAGON_SDK_ROOT}, tools ${HEXAGON_TOOLS_ROOT}")
+endif()
+
 # llama.cpp (+ ggml): builds libllama.so, libggml*.so and the CPU and GPU backends.
 FetchContent_MakeAvailable(llama_cpp)
+
+if(SPRAAKIE_HEXAGON)
+    # Copy the NPU programs to where Gradle picks them up as assets (SPRAAKIE_HTP_OUT_DIR).
+    set(SPRAAKIE_HTP_DIR "${llama_cpp_BINARY_DIR}/ggml/src/ggml-hexagon")
+    set(SPRAAKIE_HTP_VERSIONS v73 v75 v79 v81 v85)
+    set(SPRAAKIE_HTP_FILES)
+    foreach(V ${SPRAAKIE_HTP_VERSIONS})
+        list(APPEND SPRAAKIE_HTP_FILES "${SPRAAKIE_HTP_DIR}/libggml-htp-${V}.so")
+    endforeach()
+    add_custom_target(spraakie_htp ALL
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${SPRAAKIE_HTP_OUT_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SPRAAKIE_HTP_FILES} "${SPRAAKIE_HTP_OUT_DIR}"
+        COMMENT "Copying the Hexagon NPU programs to ${SPRAAKIE_HTP_OUT_DIR}")
+    foreach(V ${SPRAAKIE_HTP_VERSIONS})
+        add_dependencies(spraakie_htp htp-${V})
+    endforeach()
+    add_dependencies(spraakie_htp ggml-hexagon)
+endif()
 
 # whisper.cpp: only the sources are needed, it is built below against llama.cpp's ggml.
 FetchContent_GetProperties(whisper_cpp)
@@ -163,9 +202,8 @@ target_link_libraries(whisper PUBLIC ggml)
 # NPU: on Macs with an Apple chip whisper can run its audio encoder with Core ML, which uses the
 # Neural Engine. It does so only when a converted encoder (ggml-<model>-encoder.mlmodelc, an
 # optional download in the app) sits next to the model; otherwise it uses the normal encoder.
-# -DSPRAAKIE_NPU=OFF builds without.
+# (SPRAAKIE_NPU, see above).
 # ---------------------------------------------------------------------------
-option(SPRAAKIE_NPU "Build the NPU (Neural Engine) support" ON)
 set(SPRAAKIE_COREML OFF)
 if(SPRAAKIE_NPU AND APPLE AND NOT IOS)
     string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" SPRAAKIE_HOST_CPU)
@@ -201,6 +239,10 @@ target_compile_definitions(spraakie PRIVATE
     SPRAAKIE_WHISPER_VERSION="${SPRAAKIE_WHISPER_TAG}")
 if(SPRAAKIE_COREML)
     target_compile_definitions(spraakie PRIVATE SPRAAKIE_COREML)
+endif()
+if(SPRAAKIE_HEXAGON)
+    target_compile_definitions(spraakie PRIVATE SPRAAKIE_HEXAGON)
+    add_dependencies(spraakie spraakie_htp)
 endif()
 
 target_link_libraries(spraakie PRIVATE whisper llama ggml)

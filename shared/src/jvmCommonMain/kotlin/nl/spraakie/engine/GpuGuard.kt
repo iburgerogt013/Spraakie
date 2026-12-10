@@ -32,13 +32,16 @@ class GpuGuard(dir: File, name: String = "gpu") {
         busyFile.delete()
     }
 
-    /** Runs GPU work; the first successful run marks the GPU as working on this computer. */
-    inline fun <T> watch(gpu: Boolean, block: () -> T): T {
+    /**
+     * Runs GPU work; the first successful run marks the GPU as working on this computer. With
+     * [prove] false (loading a driver), a crash still switches it off but success proves nothing yet.
+     */
+    inline fun <T> watch(gpu: Boolean, prove: Boolean = true, block: () -> T): T {
         if (!gpu) return block()
         val first = begin()
         try {
             val result = block()
-            if (first) end()
+            if (first) { if (prove) end() else busyFile.delete() }
             return result
         } catch (t: Throwable) {
             // An error or cancellation in Kotlin is not a driver crash.
@@ -62,4 +65,5 @@ class GpuGuard(dir: File, name: String = "gpu") {
 }
 
 /** [GpuGuard.watch] when there is a guard, otherwise just runs [block]. */
-inline fun <T> GpuGuard?.watchOrRun(gpu: Boolean, block: () -> T): T = if (this == null) block() else watch(gpu, block)
+inline fun <T> GpuGuard?.watchOrRun(gpu: Boolean, prove: Boolean = true, block: () -> T): T =
+    if (this == null) block() else watch(gpu, prove, block)
