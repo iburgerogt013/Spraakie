@@ -1,0 +1,48 @@
+# Arch Linux package for Spraakie. CI (.github/workflows/desktop.yml, job arch-x64) fills in pkgver
+# and the checksums, builds the package with makepkg, installs and starts it, and attaches both the
+# package and this filled-in PKGBUILD to the GitHub release. The PKGBUILD also works on its own
+# (e.g. for the AUR): it downloads the portable Linux build from the release.
+# Maintainer: Spraakie <Igor.burger@gmail.com>
+pkgname=spraakie
+pkgver=0.0.0
+pkgrel=1
+pkgdesc="Spraak naar tekst, sprekers herkennen en samenvatten, volledig lokaal op je computer"
+arch=('x86_64')
+url="https://github.com/iburgerogt013/Spraakie"
+license=('LicenseRef-Spraakie')
+# Java, whisper.cpp, llama.cpp and sherpa-onnx are bundled; these are the system libraries they use.
+depends=('glibc' 'gcc-libs' 'zlib' 'alsa-lib' 'fontconfig' 'libx11' 'libxext' 'libxrender' 'libxtst'
+         'libxi' 'libglvnd' 'ttf-font' 'hicolor-icon-theme')
+optdepends=('ffmpeg: M4A/AAC-audiobestanden openen'
+            'pipewire-alsa: microfoon via PipeWire'
+            'pulseaudio-alsa: microfoon via PulseAudio')
+# The bundled Java runtime and native libraries must stay as built.
+options=('!strip' '!debug')
+source=("https://github.com/iburgerogt013/Spraakie/releases/download/v${pkgver}/Spraakie-${pkgver}-linux-x64.tar.gz"
+        "spraakie-${pkgver}-LICENSE-THIRD-PARTY.txt::https://raw.githubusercontent.com/iburgerogt013/Spraakie/v${pkgver}/desktopApp/LICENSE-THIRD-PARTY.txt")
+sha256sums=('SKIP'
+            'SKIP')
+
+package() {
+  install -d "$pkgdir/opt" "$pkgdir/usr/bin"
+  cp -a "$srcdir/Spraakie" "$pkgdir/opt/spraakie"
+  ln -s /opt/spraakie/bin/Spraakie "$pkgdir/usr/bin/spraakie"
+
+  install -Dm644 "$srcdir/Spraakie/lib/Spraakie.png" "$pkgdir/usr/share/icons/hicolor/512x512/apps/spraakie.png"
+  install -Dm644 "$srcdir/spraakie-${pkgver}-LICENSE-THIRD-PARTY.txt" \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE-THIRD-PARTY.txt"
+
+  install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/spraakie.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Spraakie
+GenericName=Spraak naar tekst
+Comment=Spraak naar tekst en samenvattingen, volledig op je computer
+Exec=/usr/bin/spraakie
+Icon=spraakie
+Terminal=false
+Categories=Office;AudioVideo;Audio;
+Keywords=spraak;transcriptie;dicteren;notities;samenvatting;whisper;
+StartupWMClass=nl-spraakie-desktop-MainKt
+DESKTOP
+}

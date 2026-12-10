@@ -3,6 +3,8 @@
 ## 2.0.2 – 10 december 2026
 
 ### Linux
+- Nieuw: een pakket voor **Arch Linux** (ook Manjaro en EndeavourOS), te installeren met `pacman -U`, plus een
+  PKGBUILD. Daarnaast een losse `.tar.gz` voor elke andere distributie.
 - Na het bijwerken met het RPM-pakket (Fedora, openSUSE) verdween Spraakie uit het menu, zodat je eerst
   moest de-installeren. Dat is opgelost: de menu-ingang blijft voortaan staan, ook bij de update vanaf 2.0.0
   of 2.0.1.

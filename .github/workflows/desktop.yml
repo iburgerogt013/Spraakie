@@ -3,7 +3,8 @@
 #
 # Output per platform, named Spraakie-<version>-<platform>.<ext>:
 #   Windows x64/ARM64: MSI and EXE installers + MSIX for the Microsoft Store
-#   Linux x64:         DEB and RPM
+#   Linux x64:         DEB, RPM and a portable .tar.gz
+#   Arch Linux x64:    .pkg.tar.zst (made from the .tar.gz with makepkg in an Arch container) + PKGBUILD
 #   macOS arm64/x64:   DMG
 # plus SHA256SUMS-<platform>.txt.
 #
@@ -115,6 +116,11 @@ jobs:
             [ -f "$f" ] || continue
             cp "$f" "dist/Spraakie-${{ steps.version.outputs.name }}-${{ matrix.name }}.${f##*.}"
           done
+          # Linux: the app image as a portable archive (any distribution; source of the Arch package).
+          if [ "${{ runner.os }}" = Linux ]; then
+            tar -C desktopApp/build/compose/binaries/main/app -czf \
+              "dist/Spraakie-${{ steps.version.outputs.name }}-${{ matrix.name }}.tar.gz" Spraakie
+          fi
           cd dist
           if command -v sha256sum >/dev/null; then sha256sum Spraakie-* > SHA256SUMS-${{ matrix.name }}.txt
           else shasum -a 256 Spraakie-* > SHA256SUMS-${{ matrix.name }}.txt; fi
@@ -126,10 +132,96 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # Arch Linux: package the portable Linux build with makepkg, then install and start it on Arch.
+  # The packaging files come from this workflow's commit, so a manual run for an older tag works too.
+  arch:
+    name: arch-x64
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Tools
+        run: pacman -Syu --noconfirm --needed base-devel git pacman-contrib namcap desktop-file-utils xorg-server-xvfb xorg-xwininfo xorg-xprop imagemagick
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: spraakie-*-linux-x64
+          path: linux
+          merge-multiple: true
+
+      - name: Build package
+        id: pkg
+        run: |
+          tarball=$(ls linux/Spraakie-*-linux-x64.tar.gz)
+          version=$(basename "$tarball" | sed 's/^Spraakie-//; s/-linux-x64.tar.gz$//')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          useradd -m builder
+          mkdir -p /tmp/pkg
+          cp desktopApp/linux/arch/PKGBUILD /tmp/pkg/
+          # Local copies, so makepkg does not download them (the release may not have them yet).
+          cp "$tarball" /tmp/pkg/
+          cp desktopApp/LICENSE-THIRD-PARTY.txt "/tmp/pkg/spraakie-$version-LICENSE-THIRD-PARTY.txt"
+          sed -i "s/^pkgver=.*/pkgver=$version/" /tmp/pkg/PKGBUILD
+          chown -R builder /tmp/pkg
+          su builder -c 'cd /tmp/pkg && updpkgsums && makepkg --nodeps --noconfirm'
+          cat /tmp/pkg/PKGBUILD
+          namcap /tmp/pkg/PKGBUILD /tmp/pkg/spraakie-*.pkg.tar.zst || true
+
+      - name: Install and check
+        run: |
+          pacman -U --noconfirm /tmp/pkg/spraakie-*.pkg.tar.zst
+          pacman -Qi spraakie
+          test -x /usr/bin/spraakie
+          desktop-file-validate /usr/share/applications/spraakie.desktop
+          test -f /usr/share/icons/hicolor/512x512/apps/spraakie.png
+          # Every native library must find its dependencies on Arch (libjvm is loaded by the launcher).
+          missing=$(find /opt/spraakie -name '*.so*' -type f -exec ldd {} \; 2>/dev/null | grep 'not found' | grep -v libjvm.so | sort -u || true)
+          if [ -n "$missing" ]; then echo "Missing libraries:"; echo "$missing"; exit 1; fi
+
+      - name: Start the app
+        run: |
+          Xvfb :99 -screen 0 1920x1200x24 &
+          sleep 2
+          DISPLAY=:99 spraakie > app.log 2>&1 &
+          pid=$!
+          sleep 40
+          cat app.log
+          if ! kill -0 $pid; then echo "Spraakie stopped"; exit 1; fi
+          ls hs_err*.log 2>/dev/null && exit 1
+          DISPLAY=:99 xwininfo -root -tree | grep -i spraakie
+          id=$(DISPLAY=:99 xwininfo -root -tree | grep '"Spraakie' | head -1 | awk '{print $1}')
+          DISPLAY=:99 xprop -id "$id" WM_CLASS
+          DISPLAY=:99 import -window root arch-screenshot.png
+          kill $pid
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arch-screenshot
+          path: arch-screenshot.png
+          if-no-files-found: ignore
+
+      - name: Collect files
+        run: |
+          v=${{ steps.pkg.outputs.version }}
+          mkdir -p dist
+          cp /tmp/pkg/spraakie-*.pkg.tar.zst "dist/Spraakie-$v-arch-x64.pkg.tar.zst"
+          cp /tmp/pkg/PKGBUILD "dist/Spraakie-$v-arch-x64.PKGBUILD"
+          cd dist && sha256sum Spraakie-* > SHA256SUMS-arch-x64.txt && ls -la
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spraakie-${{ steps.pkg.outputs.version }}-arch-x64
+          path: dist/*
+          if-no-files-found: error
+
   # Attaches everything to the release once all platforms have built.
   release:
     name: Attach to release
-    needs: build
+    needs: [build, arch]
     # Also when one platform failed: attach what did build.
     if: ${{ !cancelled() && (github.event_name == 'release' || inputs.tag != '') }}
     runs-on: ubuntu-latest
@@ -138,6 +230,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: spraakie-*
           path: dist
           merge-multiple: true
 
