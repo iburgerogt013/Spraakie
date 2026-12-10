@@ -111,6 +111,10 @@ fun AboutScreen(container: AppContainer, onLocalClick: () -> Unit) {
             SectionCard("Instellingen") {
                 LanguageSetting(settings.language) { code -> scope.launch { container.settings.setLanguage(code) } }
                 HorizontalDivider()
+                if (platform.supportsZoom) {
+                    ZoomSetting(settings.zoom) { z -> scope.launch { container.settings.setZoom(z) } }
+                    HorizontalDivider()
+                }
                 ListItem(
                     headlineContent = { Text("Nauwkeurige modus") },
                     supportingContent = { Text("Betere herkenning (beam search), maar langzamer.") },
@@ -274,6 +278,29 @@ private fun LanguageSetting(current: String, onChange: (String) -> Unit) {
                 DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                     SettingsRepository.languages.forEach { (code, name) ->
                         DropdownMenuItem(text = { Text(name) }, onClick = { open = false; onChange(code) })
+                    }
+                }
+            }
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    )
+}
+
+@Composable
+private fun ZoomSetting(current: Int, onChange: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    ListItem(
+        headlineContent = { Text("Weergavegrootte") },
+        supportingContent = { Text("Alles groter of kleiner maken. Sneltoetsen: Ctrl + en Ctrl − (Ctrl 0 = normaal).") },
+        trailingContent = {
+            Box {
+                TextButton(onClick = { open = true }) { Text("$current%") }
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    SettingsRepository.zoomSteps.forEach { z ->
+                        DropdownMenuItem(
+                            text = { Text(if (z == 100) "100% (normaal)" else "$z%") },
+                            onClick = { open = false; onChange(z) },
+                        )
                     }
                 }
             }
