@@ -67,7 +67,11 @@ jobs:
 
       - name: Long file paths (Windows)
         if: runner.os == 'Windows'
-        run: git config --global core.longpaths true
+        shell: bash
+        run: |
+          git config --global core.longpaths true
+          # Short native build folder: MSBuild cannot create files past 260 characters.
+          echo "SPRAAKIE_NATIVE_DIR=C:\\snb" >> "$GITHUB_ENV"
 
       - name: Build tools (Linux)
         if: runner.os == 'Linux'

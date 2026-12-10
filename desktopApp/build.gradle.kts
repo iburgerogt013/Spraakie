@@ -140,7 +140,12 @@ val buildNative = tasks.register<BuildDesktopNative>("buildNative") {
     sherpaSha256.set(pkg.sha256)
     gpu.set(providers.gradleProperty("spraakie.gpu").map { it.toBoolean() }.orElse(true))
     sourceDir.set(rootProject.layout.projectDirectory.dir("native"))
-    workDir.set(layout.buildDirectory.dir("native/$hostPlatformId"))
+    // SPRAAKIE_NATIVE_DIR: a short build folder for Windows, where the deep folders of the Vulkan
+    // shader generator would otherwise pass the 260-character path limit of MSBuild.
+    workDir.fileProvider(
+        providers.environmentVariable("SPRAAKIE_NATIVE_DIR").map { File(it, hostPlatformId) }
+            .orElse(layout.buildDirectory.dir("native/$hostPlatformId").map { it.asFile })
+    )
     cacheDir.set(File(gradle.gradleUserHomeDir, "caches/spraakie"))
     // Compose packs <root>/<os>-<arch>/ into the app; at runtime it is compose.application.resources.dir.
     outputDir.set(resourcesRoot.map { it.dir(hostPlatformId) })

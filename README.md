@@ -222,7 +222,8 @@ meegeleverd (Android: armv8.0 tot armv9.2; desktop: SSE4.2 tot AVX-512), en de a
 snelste die je apparaat ondersteunt. GPU-backends (losse bibliotheken, alleen geladen als ze werken):
 Vulkan (Windows x64, Linux), Metal (macOS Apple-chip), OpenCL met Adreno-kernels (Windows ARM64, Android
 arm64). Bouwen zonder GPU-backends: `-Pspraakie.gpu=false` (desktop). Voor de Vulkan-backend is de
-Vulkan SDK nodig (`glslc`, headers, SPIRV-Headers).
+Vulkan SDK nodig (`glslc`, headers, SPIRV-Headers). Staat het project op Windows in een diepe map, zet
+dan `SPRAAKIE_NATIVE_DIR` op een korte map (bijv. `C:\snb`): MSBuild kan geen paden langer dan 260 tekens maken.
 
 ## Bekende beperkingen
 
