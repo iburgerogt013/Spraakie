@@ -26,11 +26,15 @@ Teksten en afbeeldingen voor de Store-pagina staan in deze map.
    Het zijn geen geheimen; ze komen in het pakket te staan.
 
 ## 3. Pakketten bouwen
-1. GitHub → **Actions → Desktop → Run workflow** (branch `main`).
-2. Na afloop staan bij de run de artefacten `spraakie-<versie>-windows-x64` en `…-windows-arm64`.
-   Download ze en pak ze uit; je hebt de twee `.msix`-bestanden nodig.
+Elke keer dat je op GitHub een release publiceert, bouwt de workflow **Desktop** alles en zet de bestanden
+vanzelf bij die release. Voor de Store heb je nodig:
+- `Spraakie-<versie>-windows-x64.msix`
+- `Spraakie-<versie>-windows-arm64.msix`
 
-Het pakket hoeft je niet zelf te ondertekenen: dat doet de Store.
+Zijn de identiteitswaarden (stap 2) pas later ingesteld, start de workflow dan opnieuw: **Actions → Desktop →
+Run workflow**, vul bij *tag* de release in (bijv. `v2.0.0`). De bestanden bij de release worden dan vervangen.
+
+Het pakket hoef je niet zelf te ondertekenen: dat doet de Store.
 
 ## 4. Inzending maken (Partner Center → Spraakie → Inzending starten)
 
