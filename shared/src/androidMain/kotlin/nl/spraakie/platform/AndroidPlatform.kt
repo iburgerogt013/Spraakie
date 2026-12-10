@@ -131,6 +131,33 @@ class AndroidPlatform(context: Context) : Platform {
             .distinct().take(80).map { it.take(300) }
     }
 
+    /**
+     * The Hexagon NPU programs (libggml-htp-v73…v85.so) ship as assets: they are not ARM code. The NPU
+     * driver loads them from a normal folder, so they are copied to app storage once per app version.
+     */
+    override fun npuProgramDir(): String? {
+        val names = runCatching { context.assets.list("htp") }.getOrNull()
+            ?.filter { it.startsWith("libggml-htp-") && it.endsWith(".so") }.orEmpty()
+        if (names.isEmpty()) return null
+        val dir = File(context.filesDir, "htp").apply { mkdirs() }
+        val stamp = File(dir, ".version")
+        @Suppress("DEPRECATION")
+        val version = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
+        if (!stamp.exists() || stamp.readText() != version || names.any { !File(dir, it).exists() }) {
+            for (name in names) {
+                val target = File(dir, name)
+                val part = File(dir, "$name.part")
+                context.assets.open("htp/$name").use { input -> part.outputStream().use { input.copyTo(it) } }
+                if (!part.renameTo(target)) {
+                    target.delete()
+                    part.renameTo(target)
+                }
+            }
+            stamp.writeText(version)
+        }
+        return dir.absolutePath
+    }
+
     override fun copyToClipboard(label: String, text: String) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText(label, text))
