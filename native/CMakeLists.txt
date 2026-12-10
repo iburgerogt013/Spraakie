@@ -212,11 +212,15 @@ if(SPRAAKIE_NPU AND APPLE AND NOT IOS)
     endif()
 endif()
 if(SPRAAKIE_COREML)
-    enable_language(OBJC OBJCXX)
-    add_library(whisper_coreml STATIC
+    # No enable_language(OBJC OBJCXX): CMake then builds .m files with the C rules and .mm files with
+    # the C++ rules, as for ggml-metal's .m files, and clang recognises Objective-C(++) by the
+    # extension. Enabling OBJC here, after llama.cpp was added, would leave ggml-metal's .m files
+    # without compile rules ("CMAKE_OBJC_COMPILE_OBJECT" missing).
+    set(SPRAAKIE_COREML_SOURCES
         ${whisper_cpp_SOURCE_DIR}/src/coreml/whisper-compat.m
         ${whisper_cpp_SOURCE_DIR}/src/coreml/whisper-encoder.mm
         ${whisper_cpp_SOURCE_DIR}/src/coreml/whisper-encoder-impl.m)
+    add_library(whisper_coreml STATIC ${SPRAAKIE_COREML_SOURCES})
     target_include_directories(whisper_coreml PUBLIC ${whisper_cpp_SOURCE_DIR}/src)
     target_compile_options(whisper_coreml PRIVATE -fobjc-arc -w)
     set_target_properties(whisper_coreml PROPERTIES POSITION_INDEPENDENT_CODE ON)
