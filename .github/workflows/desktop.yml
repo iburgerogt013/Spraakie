@@ -120,12 +120,16 @@ jobs:
           -Arch ${{ matrix.arch }}
           -Out desktopApp/build/compose/binaries/main/msix/Spraakie.msix
 
-      - name: Smoke test (native libraries load; on Linux also the Vulkan backend via lavapipe)
+      - name: Smoke test (native libraries load; Vulkan via lavapipe on Linux; Core ML on Apple chips)
         shell: bash
         run: |
           if [ "${{ runner.os }}" = Linux ]; then
             # Use the software Vulkan device (ggml skips it by default) and require that it is found.
             export GGML_VK_VISIBLE_DEVICES=0 SPRAAKIE_EXPECT_GPU=1
+          fi
+          if [ "${{ matrix.name }}" = macos-arm64 ]; then
+            # Downloads Whisper Tiny + its Core ML encoder and transcribes with the Neural Engine.
+            export SPRAAKIE_EXPECT_NEURAL_ENGINE=1
           fi
           ./gradlew :desktopApp:jvmTest --no-daemon
 

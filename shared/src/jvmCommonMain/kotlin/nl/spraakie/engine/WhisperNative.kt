@@ -9,6 +9,7 @@ internal object WhisperNative {
 
     external fun nativeLoad(modelPath: String, useGpu: Boolean): Long
     external fun nativeUsesGpu(handle: Long): Boolean
+    external fun nativeUsesCoreMl(handle: Long): Boolean
     external fun nativeFree(handle: Long)
     external fun nativeAbort(handle: Long)
 

@@ -9,7 +9,7 @@ Spraakie converts speech to text and summarises it, entirely on your own compute
 
 Third-party software included
 -----------------------------
-- whisper.cpp and llama.cpp (ggml), including its Vulkan, OpenCL and Metal GPU backends -
+- whisper.cpp and llama.cpp (ggml), including its Vulkan, OpenCL and Metal GPU backends and the Core ML (Neural Engine) encoder -
   MIT License, Copyright (c) The ggml authors
 - OpenCL ICD Loader (Windows on ARM only, OpenCL.dll) - Apache License 2.0, Copyright (c) The Khronos Group Inc.
 - sherpa-onnx - Apache License 2.0, Copyright (c) Xiaomi Corporation and the k2-fsa authors

@@ -35,6 +35,11 @@ data class ModelSpec(
     val parts: List<ModelPart> = emptyList(),
     /** Attribution the model's licence asks to show (e.g. "Built with Llama"). */
     val notice: String? = null,
+    /**
+     * Optional Core ML version of a whisper model's encoder (a zipped .mlmodelc folder), for the
+     * Neural Engine of Macs with an Apple chip. Downloaded only when the user asks for it.
+     */
+    val coreMlEncoder: ModelPart? = null,
 ) {
     /** Download size of the model including its extra parts. */
     val totalBytes: Long get() = sizeBytes + parts.sumOf { it.sizeBytes }
@@ -52,6 +57,13 @@ object ModelNotices {
 object ModelCatalog {
     private const val WHISPER = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"
 
+    private fun coreMl(model: String, sizeBytes: Long, sha256: String) = ModelPart(
+        fileName = "$model-encoder.mlmodelc.zip",
+        url = WHISPER + "$model-encoder.mlmodelc.zip",
+        sizeBytes = sizeBytes,
+        sha256 = sha256,
+    )
+
     val speechModels = listOf(
         ModelSpec(
             id = "whisper-tiny",
@@ -64,6 +76,7 @@ object ModelCatalog {
             sha256 = "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7",
             source = "OpenAI Whisper via whisper.cpp",
             license = "MIT",
+            coreMlEncoder = coreMl("ggml-tiny", 15_037_446, "c88cbd2648e1f5415092bcf5256add463a0f19943e6938f46e8d4ffdebd47739"),
         ),
         ModelSpec(
             id = "whisper-base",
@@ -76,6 +89,7 @@ object ModelCatalog {
             sha256 = "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
             source = "OpenAI Whisper via whisper.cpp",
             license = "MIT",
+            coreMlEncoder = coreMl("ggml-base", 37_922_638, "7e6ab77041942572f239b5b602f8aaa1c3ed29d73e3d8f20abea03a773541089"),
         ),
         ModelSpec(
             id = "whisper-small",
@@ -89,6 +103,7 @@ object ModelCatalog {
             source = "OpenAI Whisper via whisper.cpp",
             license = "MIT",
             recommended = true,
+            coreMlEncoder = coreMl("ggml-small", 163_083_239, "de43fb9fed471e95c19e60ae67575c2bf09e8fb607016da171b06ddad313988b"),
         ),
         ModelSpec(
             id = "whisper-large-v3-turbo",
@@ -101,6 +116,7 @@ object ModelCatalog {
             sha256 = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
             source = "OpenAI Whisper via whisper.cpp",
             license = "MIT",
+            coreMlEncoder = coreMl("ggml-large-v3-turbo", 1_173_393_014, "84bedfe895bd7b5de6e8e89a0803dfc5addf8c0c5bc4c937451716bf7cf7988a"),
         ),
     )
 

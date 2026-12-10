@@ -13,6 +13,7 @@ namespace {
 struct WhisperHandle {
     whisper_context * ctx = nullptr;
     bool gpu = false;
+    bool coreml = false;
     std::atomic<bool> abort{false};
 };
 
@@ -133,6 +134,7 @@ Java_nl_spraakie_engine_WhisperNative_nativeLoad(JNIEnv * env, jobject /*thiz*/,
     cparams.use_gpu = gpu >= 0;
     cparams.gpu_device = std::max(gpu, 0);
 
+    spraakie::take_coreml_loaded();
     whisper_context * ctx = whisper_init_from_file_with_params(path.c_str(), cparams);
     if (ctx == nullptr && cparams.use_gpu) {
         LOGW("whisper: could not load %s on the GPU, using the CPU", path.c_str());
@@ -146,7 +148,14 @@ Java_nl_spraakie_engine_WhisperNative_nativeLoad(JNIEnv * env, jobject /*thiz*/,
     auto * handle = new WhisperHandle();
     handle->ctx = ctx;
     handle->gpu = cparams.use_gpu;
+    handle->coreml = spraakie::take_coreml_loaded();
     return reinterpret_cast<jlong>(handle);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_nl_spraakie_engine_WhisperNative_nativeUsesCoreMl(JNIEnv * /*env*/, jobject /*thiz*/, jlong ptr) {
+    auto * handle = reinterpret_cast<WhisperHandle *>(ptr);
+    return handle != nullptr && handle->coreml;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

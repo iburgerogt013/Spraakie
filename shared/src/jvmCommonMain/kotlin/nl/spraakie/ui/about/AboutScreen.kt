@@ -71,6 +71,7 @@ import nl.spraakie.data.Settings
 import nl.spraakie.data.SettingsRepository
 import nl.spraakie.engine.GpuDevice
 import nl.spraakie.engine.NativeRuntime
+import nl.spraakie.model.ModelState
 import nl.spraakie.ui.components.SpraakieTopBar
 import nl.spraakie.ui.theme.LocalSpraakieColors
 
@@ -80,6 +81,8 @@ private data class EngineInfo(
     val cpu: String,
     val sherpa: String? = null,
     val gpus: List<GpuDevice> = emptyList(),
+    /** Whether this build can use the Neural Engine (Core ML on a Mac with an Apple chip). */
+    val neuralEngine: Boolean = false,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -99,6 +102,7 @@ fun AboutScreen(container: AppContainer, onLocalClick: () -> Unit) {
                     NativeRuntime.systemInfo(),
                     container.diarizer.version(),
                     NativeRuntime.gpus(),
+                    NativeRuntime.hasNeuralEngine(platform),
                 )
             }.getOrElse { EngineInfo("?", "?", it.message ?: "") }
         }
@@ -149,6 +153,23 @@ fun AboutScreen(container: AppContainer, onLocalClick: () -> Unit) {
                         blocked = false
                     }
                     scope.launch { container.settings.setGpu(on) }
+                }
+                if (engine?.neuralEngine == true) {
+                    HorizontalDivider()
+                    val states by container.models.states.collectAsStateWithLifecycle()
+                    val speech = container.models.spec(settings.speechModelId)
+                    var npuBlocked by remember { mutableStateOf(container.npuGuard.isBlocked) }
+                    NpuSetting(
+                        on = settings.npu && !npuBlocked,
+                        blocked = npuBlocked,
+                        installed = speech != null && states[container.models.encoderKey(speech)] is ModelState.Installed,
+                    ) { on ->
+                        if (on) {
+                            container.npuGuard.reset()
+                            npuBlocked = false
+                        }
+                        scope.launch { container.settings.setNpu(on) }
+                    }
                 }
                 HorizontalDivider()
                 Column(Modifier.padding(16.dp)) {
@@ -381,6 +402,23 @@ private fun GpuSetting(on: Boolean, blocked: Boolean, gpus: List<GpuDevice>?, ne
 }
 
 @Composable
+private fun NpuSetting(on: Boolean, blocked: Boolean, installed: Boolean, onChange: (Boolean) -> Unit) {
+    val text = when {
+        blocked -> "Uitgezet omdat Spraakie vastliep tijdens het gebruik van de Neural Engine. " +
+            "Zet de schakelaar aan om het opnieuw te proberen."
+        !on -> "Uit: spraakherkenning gebruikt de GPU of de processor."
+        installed -> "Spraakherkenning gebruikt de Neural Engine van je Mac."
+        else -> "Download bij Modellen de Neural Engine-versie van je spraakmodel om die te gebruiken."
+    }
+    ListItem(
+        headlineContent = { Text("Versnelling met de Neural Engine") },
+        supportingContent = { Text(text) },
+        trailingContent = { Switch(checked = on, onCheckedChange = onChange) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    )
+}
+
+@Composable
 private fun TechnicalCard(engine: EngineInfo?, device: String) {
     var showCpu by remember { mutableStateOf(false) }
     SectionCard("Techniek") {
@@ -403,6 +441,14 @@ private fun TechnicalCard(engine: EngineInfo?, device: String) {
                     engine == null -> "…"
                     engine.gpus.isEmpty() -> "geen (of uitgezet)"
                     else -> engine.gpus.joinToString("\n") { it.label }
+                },
+            )
+            TechRow(
+                "NPU",
+                when {
+                    engine == null -> "…"
+                    engine.neuralEngine -> "Apple Neural Engine (Core ML)"
+                    else -> "geen ondersteuning in deze versie"
                 },
             )
             ListItem(
