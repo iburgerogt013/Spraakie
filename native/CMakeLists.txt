@@ -160,6 +160,38 @@ endif()
 target_link_libraries(whisper PUBLIC ggml)
 
 # ---------------------------------------------------------------------------
+# NPU: on Macs with an Apple chip whisper can run its audio encoder with Core ML, which uses the
+# Neural Engine. It does so only when a converted encoder (ggml-<model>-encoder.mlmodelc, an
+# optional download in the app) sits next to the model; otherwise it uses the normal encoder.
+# -DSPRAAKIE_NPU=OFF builds without.
+# ---------------------------------------------------------------------------
+option(SPRAAKIE_NPU "Build the NPU (Neural Engine) support" ON)
+set(SPRAAKIE_COREML OFF)
+if(SPRAAKIE_NPU AND APPLE AND NOT IOS)
+    string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" SPRAAKIE_HOST_CPU)
+    if(CMAKE_OSX_ARCHITECTURES MATCHES "arm64" OR (NOT CMAKE_OSX_ARCHITECTURES AND SPRAAKIE_HOST_CPU MATCHES "^(arm64|aarch64)$"))
+        set(SPRAAKIE_COREML ON)
+    endif()
+endif()
+if(SPRAAKIE_COREML)
+    # No enable_language(OBJC OBJCXX): CMake then builds .m files with the C rules and .mm files with
+    # the C++ rules, as for ggml-metal's .m files, and clang recognises Objective-C(++) by the
+    # extension. Enabling OBJC here, after llama.cpp was added, would leave ggml-metal's .m files
+    # without compile rules ("CMAKE_OBJC_COMPILE_OBJECT" missing).
+    set(SPRAAKIE_COREML_SOURCES
+        ${whisper_cpp_SOURCE_DIR}/src/coreml/whisper-compat.m
+        ${whisper_cpp_SOURCE_DIR}/src/coreml/whisper-encoder.mm
+        ${whisper_cpp_SOURCE_DIR}/src/coreml/whisper-encoder-impl.m)
+    add_library(whisper_coreml STATIC ${SPRAAKIE_COREML_SOURCES})
+    target_include_directories(whisper_coreml PUBLIC ${whisper_cpp_SOURCE_DIR}/src)
+    target_compile_options(whisper_coreml PRIVATE -fobjc-arc -w)
+    set_target_properties(whisper_coreml PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_link_libraries(whisper_coreml PUBLIC "-framework Foundation" "-framework CoreML")
+    target_compile_definitions(whisper PRIVATE WHISPER_USE_COREML WHISPER_COREML_ALLOW_FALLBACK)
+    target_link_libraries(whisper PRIVATE whisper_coreml)
+endif()
+
+# ---------------------------------------------------------------------------
 # JNI bridge
 # ---------------------------------------------------------------------------
 add_library(spraakie SHARED
@@ -171,6 +203,9 @@ add_library(spraakie SHARED
 target_compile_definitions(spraakie PRIVATE
     SPRAAKIE_LLAMA_VERSION="${SPRAAKIE_LLAMA_TAG}"
     SPRAAKIE_WHISPER_VERSION="${SPRAAKIE_WHISPER_TAG}")
+if(SPRAAKIE_COREML)
+    target_compile_definitions(spraakie PRIVATE SPRAAKIE_COREML)
+endif()
 
 target_link_libraries(spraakie PRIVATE whisper llama ggml)
 if(ANDROID)

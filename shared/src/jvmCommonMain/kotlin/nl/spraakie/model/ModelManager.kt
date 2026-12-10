@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import nl.spraakie.engine.CoreMlEncoder
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -18,6 +19,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.zip.ZipInputStream
 import kotlin.coroutines.coroutineContext
 
 sealed interface ModelState {
@@ -60,15 +62,21 @@ class ModelManager(dataDir: File, private val scope: CoroutineScope) {
                 .map { importedSpec(kind, it) }
         }
         _states.update { current ->
-            (ModelCatalog.all + _imported.value).associate { spec ->
-                val existing = current[spec.id]
-                spec.id to when {
+            fun state(key: String, installed: File?): ModelState {
+                val existing = current[key]
+                return when {
                     existing is ModelState.Downloading || existing is ModelState.Verifying -> existing
-                    allFilesPresent(spec) -> ModelState.Installed(fileFor(spec))
+                    installed != null -> ModelState.Installed(installed)
                     existing is ModelState.Failed -> existing
                     else -> ModelState.NotInstalled
                 }
             }
+            val all = ModelCatalog.all + _imported.value
+            all.associate { spec -> spec.id to state(spec.id, fileFor(spec).takeIf { allFilesPresent(spec) }) } +
+                all.filter { it.coreMlEncoder != null }.associate { spec ->
+                    val model = fileFor(spec)
+                    encoderKey(spec) to state(encoderKey(spec), CoreMlEncoder.dirFor(model).takeIf { CoreMlEncoder.isInstalled(model) })
+                }
         }
     }
 
@@ -121,6 +129,84 @@ class ModelManager(dataDir: File, private val scope: CoroutineScope) {
         }
     }
 
+    /** Key in [states] of a model's optional Core ML encoder (Neural Engine on a Mac). */
+    fun encoderKey(spec: ModelSpec): String = spec.id + "#coreml"
+
+    /**
+     * Downloads the Core ML encoder of a speech model, checks it and unpacks it next to the model,
+     * where whisper.cpp finds it.
+     */
+    fun downloadEncoder(spec: ModelSpec) {
+        val part = spec.coreMlEncoder ?: return
+        val key = encoderKey(spec)
+        if (jobs[key]?.isActive == true) return
+        jobs[key] = scope.launch {
+            setState(key, ModelState.Downloading(0, part.sizeBytes))
+            val zip = partFile(part)
+            try {
+                downloadFile(key, zip, part.url, part.sizeBytes, part.sha256, 0, part.sizeBytes)
+                setState(key, ModelState.Verifying)
+                val target = CoreMlEncoder.dirFor(fileFor(spec))
+                withContext(Dispatchers.IO) { unpackFolder(zip, target) }
+                zip.delete()
+                setState(key, ModelState.Installed(target))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                setState(key, ModelState.NotInstalled)
+                throw e
+            } catch (e: Exception) {
+                setState(key, ModelState.Failed(e.message ?: "Download mislukt"))
+            }
+        }
+    }
+
+    fun cancelEncoderDownload(spec: ModelSpec) {
+        jobs.remove(encoderKey(spec))?.cancel()
+        setState(encoderKey(spec), ModelState.NotInstalled)
+    }
+
+    fun deleteEncoder(spec: ModelSpec) {
+        jobs.remove(encoderKey(spec))?.cancel()
+        CoreMlEncoder.delete(fileFor(spec))
+        spec.coreMlEncoder?.let { File(root, it.fileName + ".part").delete() }
+        setState(encoderKey(spec), ModelState.NotInstalled)
+    }
+
+    /**
+     * Unpacks a zip that holds one folder named like [target] (e.g. ggml-small-encoder.mlmodelc/…)
+     * into [target]. Entries outside that folder are refused.
+     */
+    internal fun unpackFolder(zip: File, target: File) {
+        val temp = File(target.parentFile, target.name + ".tmp").apply { deleteRecursively(); mkdirs() }
+        val tempRoot = temp.canonicalPath + File.separator
+        try {
+            ZipInputStream(FileInputStream(zip).buffered()).use { input ->
+                while (true) {
+                    val entry = input.nextEntry ?: break
+                    val name = entry.name.replace('\\', '/')
+                    if (name.startsWith("__MACOSX/")) continue
+                    if (name != target.name + "/" && !name.startsWith(target.name + "/")) {
+                        throw IOException("Onverwacht bestand in de download: $name")
+                    }
+                    val out = File(temp, name)
+                    if (!out.canonicalPath.startsWith(tempRoot)) throw IOException("Ongeldig pad in de download: $name")
+                    if (entry.isDirectory) {
+                        out.mkdirs()
+                    } else {
+                        out.parentFile.mkdirs()
+                        FileOutputStream(out).use { input.copyTo(it, 1 shl 16) }
+                    }
+                }
+            }
+            val unpacked = File(temp, target.name)
+            if (!unpacked.isDirectory) throw IOException("De download bevat geen ${target.name}.")
+            target.deleteRecursively()
+            File(target.path + ".off").deleteRecursively()
+            if (!unpacked.renameTo(target)) throw IOException("Opslaan van de Neural Engine-versie is mislukt.")
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
     fun cancelDownload(spec: ModelSpec) {
         jobs.remove(spec.id)?.cancel()
         setState(spec.id, ModelState.NotInstalled)
@@ -134,6 +220,7 @@ class ModelManager(dataDir: File, private val scope: CoroutineScope) {
             partFile(part).delete()
             File(root, part.fileName + ".part").delete()
         }
+        if (spec.coreMlEncoder != null) deleteEncoder(spec)
         refresh()
         setState(spec.id, ModelState.NotInstalled)
     }

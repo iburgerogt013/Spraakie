@@ -36,4 +36,7 @@ bool gpu_available();
 // the first dedicated GPU if there is one, else the first integrated GPU. -1 when there is none.
 int whisper_gpu_index();
 
+// True when whisper loaded a Core ML encoder (Neural Engine) since the last call; resets the flag.
+bool take_coreml_loaded();
+
 } // namespace spraakie

@@ -6,6 +6,7 @@
 #include "whisper.h"
 
 #include <atomic>
+#include <cstring>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -32,6 +33,20 @@ static void android_log_callback(ggml_log_level level, const char * text, void *
     if (prio >= ANDROID_LOG_INFO) {
         __android_log_print(prio, SPRAAKIE_TAG, "%s", text);
     }
+}
+
+// whisper reports a loaded Core ML encoder only in its log; remember it for the model being loaded.
+static std::atomic<bool> g_coreml_loaded{false};
+
+static void whisper_log_callback(ggml_log_level level, const char * text, void * user_data) {
+    if (text != nullptr && std::strstr(text, "Core ML model loaded") != nullptr) {
+        g_coreml_loaded = true;
+    }
+    android_log_callback(level, text, user_data);
+}
+
+bool take_coreml_loaded() {
+    return g_coreml_loaded.exchange(false);
 }
 
 // Loads only the best CPU backend from `dir`, the same way ggml_backend_load_all_from_path picks
@@ -107,7 +122,7 @@ Java_nl_spraakie_engine_NativeRuntime_nativeInit(JNIEnv * env, jobject /*thiz*/,
         return;
     }
     llama_log_set(spraakie::android_log_callback, nullptr);
-    whisper_log_set(spraakie::android_log_callback, nullptr);
+    whisper_log_set(spraakie::whisper_log_callback, nullptr);
 
     const std::string dir = spraakie::to_utf8(env, native_lib_dir);
     if (load_gpu) {
@@ -122,6 +137,16 @@ Java_nl_spraakie_engine_NativeRuntime_nativeInit(JNIEnv * env, jobject /*thiz*/,
         ggml_backend_dev_t dev = ggml_backend_dev_get(i);
         LOGI("ggml device %zu: %s (%s)", i, ggml_backend_dev_name(dev), ggml_backend_dev_description(dev));
     }
+}
+
+// Whether this build can use a Core ML encoder (macOS on an Apple chip): the Neural Engine.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_nl_spraakie_engine_NativeRuntime_nativeHasCoreMl(JNIEnv * /*env*/, jobject /*thiz*/) {
+#ifdef SPRAAKIE_COREML
+    return JNI_TRUE;
+#else
+    return JNI_FALSE;
+#endif
 }
 
 // The GPUs ggml can use, one per line: "gpu|igpu<TAB>backend device name<TAB>description<TAB>total MiB".

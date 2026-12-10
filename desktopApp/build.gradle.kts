@@ -265,6 +265,11 @@ tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(bu
 tasks.matching { it.name == "jvmTest" }.configureEach {
     dependsOn(buildNative)
     (this as Test).systemProperty("spraakie.nativeDir", resourcesRoot.get().dir(hostPlatformId).asFile.absolutePath)
+    // whisper.cpp's sample recordings (jfk.wav), used by the Neural Engine test.
+    (this as Test).systemProperty(
+        "spraakie.whisperSamples",
+        buildNative.get().workDir.get().dir("cmake/_deps/whisper_cpp-src/samples").asFile.absolutePath,
+    )
     // The native runtime is set up once per process (GPU on or off): one JVM per test class.
     forkEvery = 1
     (this as Test).testLogging { showStandardStreams = true }

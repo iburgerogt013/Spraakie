@@ -1,5 +1,16 @@
 # Wijzigingen
 
+## 2.2.0 – 10 december 2026
+
+### Nieuw: de Neural Engine op een Mac met Apple-chip
+- Spraakherkenning kan nu de Neural Engine (de NPU van je Mac) gebruiken. Download daarvoor bij
+  **Modellen** de Neural Engine-versie van je spraakmodel (van 15 MB voor Tiny tot 1,2 GB voor Large v3 Turbo).
+- Staat standaard aan zodra die versie er is: **Over → Instellingen → Versnelling met de Neural Engine**.
+  De eerste keer bereidt macOS het model voor; dat kan een paar minuten duren.
+- Net als bij de GPU: loopt Spraakie vast tijdens het gebruik van de Neural Engine, dan gaat die bij de
+  volgende start vanzelf uit. Ook op de Neural Engine gaat er niets naar internet.
+- Bij **Over → Techniek** zie je nu ook of je apparaat een NPU kan gebruiken.
+
 ## 2.1.0 – 10 december 2026
 
 ### Nieuw: versnelling met de GPU

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -45,6 +46,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -53,7 +55,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import nl.spraakie.engine.NativeRuntime
 import nl.spraakie.ui.components.capitalized
 import nl.spraakie.ui.components.LocalDeviceWords
 import nl.spraakie.AppContainer
@@ -80,6 +85,12 @@ fun ModelsScreen(container: AppContainer, onLocalClick: () -> Unit) {
     var toDelete by remember { mutableStateOf<ModelSpec?>(null) }
     // 0 means unknown; then we don't block downloads.
     val freeBytes = remember(states) { container.platform.freeBytes() }
+    // Macs with an Apple chip can run the speech model's encoder on the Neural Engine.
+    val neuralEngine by produceState(false) {
+        if (container.platform.name == "macOS") {
+            value = withContext(Dispatchers.IO) { runCatching { NativeRuntime.hasNeuralEngine(container.platform) }.getOrDefault(false) }
+        }
+    }
 
     fun importModel(kind: ModelKind, file: PickedFile) = scope.launch {
         snackbar.showSnackbar("Model importeren…")
@@ -148,6 +159,17 @@ fun ModelsScreen(container: AppContainer, onLocalClick: () -> Unit) {
                         onCancel = { container.models.cancelDownload(spec) },
                         onSelect = { select(spec) },
                         onDelete = { toDelete = spec },
+                        encoderState = if (neuralEngine && spec.coreMlEncoder != null) {
+                            states[container.models.encoderKey(spec)] ?: ModelState.NotInstalled
+                        } else null,
+                        onEncoderDownload = { container.models.downloadEncoder(spec) },
+                        onEncoderCancel = { container.models.cancelEncoderDownload(spec) },
+                        onEncoderDelete = {
+                            scope.launch {
+                                container.whisper.release()
+                                container.models.deleteEncoder(spec)
+                            }
+                        },
                     )
                 }
                 if (kind != ModelKind.SPEAKER) item(key = "import-$kind") {
@@ -242,6 +264,11 @@ private fun ModelCard(
     onCancel: () -> Unit,
     onSelect: () -> Unit,
     onDelete: () -> Unit,
+    /** State of the optional Neural Engine download; null where there is none. */
+    encoderState: ModelState? = null,
+    onEncoderDownload: () -> Unit = {},
+    onEncoderCancel: () -> Unit = {},
+    onEncoderDelete: () -> Unit = {},
 ) {
     val installed = state is ModelState.Installed
     val active = installed && selected
@@ -343,6 +370,74 @@ private fun ModelCard(
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, "Verwijderen") }
                 }
+            }
+            if (installed && encoderState != null) {
+                spec.coreMlEncoder?.let { part ->
+                    NeuralEngineRow(encoderState, part.sizeBytes, freeBytes, onEncoderDownload, onEncoderCancel, onEncoderDelete)
+                }
+            }
+        }
+    }
+}
+
+/** The optional Core ML version of a speech model, for the Neural Engine of a Mac with an Apple chip. */
+@Composable
+private fun NeuralEngineRow(
+    state: ModelState,
+    sizeBytes: Long,
+    freeBytes: Long,
+    onDownload: () -> Unit,
+    onCancel: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Column(Modifier.padding(top = 8.dp, end = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Memory, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.size(8.dp))
+            Text("Neural Engine", style = MaterialTheme.typography.labelLarge)
+        }
+        when (state) {
+            ModelState.NotInstalled, is ModelState.Failed -> {
+                Text(
+                    "Sneller transcriberen met de Neural Engine van je Mac. De eerste keer bereidt macOS " +
+                        "het model een paar minuten voor.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (state is ModelState.Failed) {
+                    Text(state.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                val enoughSpace = freeBytes <= 0 || sizeBytes * 2 < freeBytes
+                TextButton(onClick = onDownload, enabled = enoughSpace) {
+                    Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text(if (state is ModelState.Failed) "Opnieuw proberen" else "Downloaden (${formatBytes(sizeBytes)})")
+                }
+            }
+            is ModelState.Downloading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    LinearProgressIndicator(progress = { state.fraction }, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "${formatBytes(state.downloadedBytes)} van ${formatBytes(state.totalBytes)}",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+                IconButton(onClick = onCancel) { Icon(Icons.Rounded.Close, "Download stoppen") }
+            }
+            ModelState.Verifying -> Column {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Spacer(Modifier.height(6.dp))
+                Text("Controleren en uitpakken…", style = MaterialTheme.typography.labelMedium)
+            }
+            is ModelState.Installed -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Geïnstalleerd · zet aan of uit bij Over",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onDelete) { Text("Verwijderen") }
             }
         }
     }

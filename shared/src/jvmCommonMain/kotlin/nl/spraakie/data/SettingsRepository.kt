@@ -33,6 +33,8 @@ data class Settings(
     val zoom: Int = 100,
     /** Use the GPU (graphics card) for speech recognition and summaries when there is a suitable one. */
     val gpu: Boolean = true,
+    /** Neural Engine (Mac): whisper's encoder via Core ML when its download is installed. */
+    val npu: Boolean = true,
 )
 
 class SettingsRepository(file: File) {
@@ -50,6 +52,7 @@ class SettingsRepository(file: File) {
         val speakerCount = intPreferencesKey("speaker_count")
         val zoom = intPreferencesKey("zoom")
         val gpu = booleanPreferencesKey("gpu")
+        val npu = booleanPreferencesKey("npu")
     }
 
     val settings: Flow<Settings> = dataStore.data.map { p -> p.toSettings() }
@@ -68,6 +71,7 @@ class SettingsRepository(file: File) {
             speakerCount = this[Keys.speakerCount] ?: d.speakerCount,
             zoom = this[Keys.zoom] ?: d.zoom,
             gpu = this[Keys.gpu] ?: d.gpu,
+            npu = this[Keys.npu] ?: d.npu,
         )
     }
 
@@ -81,6 +85,7 @@ class SettingsRepository(file: File) {
     suspend fun setDiarize(on: Boolean) = dataStore.edit { it[Keys.diarize] = on }
     suspend fun setSpeakerCount(n: Int) = dataStore.edit { it[Keys.speakerCount] = n }
     suspend fun setGpu(on: Boolean) = dataStore.edit { it[Keys.gpu] = on }
+    suspend fun setNpu(on: Boolean) = dataStore.edit { it[Keys.npu] = on }
 
     suspend fun setZoom(percent: Int) = dataStore.edit { it[Keys.zoom] = percent.coerceIn(MIN_ZOOM, MAX_ZOOM) }
 

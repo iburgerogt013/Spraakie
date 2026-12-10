@@ -17,12 +17,15 @@ sealed interface TranscriptionResult {
 
 /**
  * On-device speech recognition with whisper.cpp. One model is kept in memory at a time.
- * [useGpu] is asked before each model load; the GPU is used when it is on and there is one.
+ * [useGpu] and [useNpu] are asked before each model load: the GPU is used when it is on and there
+ * is one; the Neural Engine (Mac) when it is on and the model's Core ML encoder is installed.
  */
 class WhisperEngine(
     private val platform: Platform,
     private val useGpu: () -> Boolean = { true },
     private val guard: GpuGuard? = null,
+    private val useNpu: () -> Boolean = { true },
+    private val npuGuard: GpuGuard? = null,
 ) {
     private val mutex = Mutex()
     private var handle = 0L
@@ -31,6 +34,11 @@ class WhisperEngine(
     /** Whether the loaded model runs on the GPU (false before the first load). */
     @Volatile
     var onGpu: Boolean = false
+        private set
+
+    /** Whether the loaded model's encoder runs on the Neural Engine (Core ML). */
+    @Volatile
+    var onNeuralEngine: Boolean = false
         private set
 
     suspend fun transcribe(
@@ -46,12 +54,18 @@ class WhisperEngine(
     ): TranscriptionResult = mutex.withLock {
         NativeRuntime.ensureLoaded(platform)
         val gpu = useGpu()
-        guard.watchOrRun(gpu) { transcribeLocked(model, gpu, pcmFile, language, threads, accurate, wordTimestamps, onProgress, onSegment) }
+        val npu = useNpu() && CoreMlEncoder.isInstalled(model)
+        guard.watchOrRun(gpu) {
+            npuGuard.watchOrRun(npu) {
+                transcribeLocked(model, gpu, npu, pcmFile, language, threads, accurate, wordTimestamps, onProgress, onSegment)
+            }
+        }
     }
 
     private suspend fun transcribeLocked(
         model: File,
         gpu: Boolean,
+        npu: Boolean,
         pcmFile: File,
         language: String,
         threads: Int,
@@ -60,7 +74,7 @@ class WhisperEngine(
         onProgress: (Int) -> Unit,
         onSegment: (TranscriptSegment) -> Unit,
     ): TranscriptionResult {
-        val h = withContext(Dispatchers.IO) { ensureModel(model, gpu) }
+        val h = withContext(Dispatchers.IO) { ensureModel(model, gpu, npu) }
             ?: return TranscriptionResult.Failed("Het spraakmodel kon niet worden geladen.")
 
         val segments = mutableListOf<TranscriptSegment>()
@@ -91,19 +105,22 @@ class WhisperEngine(
         loadedKey = null
     }
 
-    private fun ensureModel(model: File, gpu: Boolean): Long? {
-        val key = "${model.absolutePath}|$gpu"
+    private fun ensureModel(model: File, gpu: Boolean, npu: Boolean): Long? {
+        val key = "${model.absolutePath}|$gpu|$npu"
         if (handle != 0L && loadedKey == key) return handle
         if (handle != 0L) {
             WhisperNative.nativeFree(handle)
             handle = 0L
             loadedKey = null
         }
+        // Only the macOS build looks for the encoder; elsewhere there is none to rename.
+        if (CoreMlEncoder.isInstalled(model)) CoreMlEncoder.setActive(model, npu)
         val h = WhisperNative.nativeLoad(model.absolutePath, gpu)
         if (h == 0L) return null
         handle = h
         loadedKey = key
         onGpu = WhisperNative.nativeUsesGpu(h)
+        onNeuralEngine = WhisperNative.nativeUsesCoreMl(h)
         return h
     }
 

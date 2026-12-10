@@ -40,6 +40,10 @@ samenvatten gaan op de videokaart als die geschikt is: Vulkan op Windows en Linu
 Metal op een Mac met Apple-chip, OpenCL op Snapdragon (Windows on ARM en Android). Zonder geschikte GPU,
 of als het videogeheugen te klein is, gebruikt Spraakie gewoon de processor. Loopt Spraakie de eerste keer
 vast op de GPU, dan staat de versnelling bij de volgende start vanzelf uit.
+
+**Neural Engine** (Mac met Apple-chip): bij Modellen kun je per spraakmodel een Neural Engine-versie
+downloaden (Core ML). Whisper gebruikt dan de NPU van je Mac voor het zwaarste deel van de spraakherkenning.
+Aan- en uitzetten: Over → Instellingen → Versnelling met de Neural Engine.
 Je notities staan in `%LOCALAPPDATA%\Spraakie` (Windows), `~/Library/Application Support/Spraakie` (macOS)
 of `~/.local/share/spraakie` (Linux).
 
@@ -221,7 +225,9 @@ De native code draait op de CPU en, waar mogelijk, op de GPU. Er worden meerdere
 meegeleverd (Android: armv8.0 tot armv9.2; desktop: SSE4.2 tot AVX-512), en de app kiest bij het starten de
 snelste die je apparaat ondersteunt. GPU-backends (losse bibliotheken, alleen geladen als ze werken):
 Vulkan (Windows x64, Linux), Metal (macOS Apple-chip), OpenCL met Adreno-kernels (Windows ARM64, Android
-arm64). Bouwen zonder GPU-backends: `-Pspraakie.gpu=false` (desktop). Voor de Vulkan-backend is de
+arm64). NPU: whisper.cpp's Core ML-encoder op macOS met Apple-chip (`SPRAAKIE_NPU`, standaard aan); de
+encoders zelf komen als losse download van Hugging Face (`ggml-<model>-encoder.mlmodelc.zip`). Bouwen zonder
+GPU-backends: `-Pspraakie.gpu=false` (desktop). Voor de Vulkan-backend is de
 Vulkan SDK nodig (`glslc`, headers, SPIRV-Headers). Staat het project op Windows in een diepe map, zet
 dan `SPRAAKIE_NATIVE_DIR` op een korte map (bijv. `C:\snb`): MSBuild kan geen paden langer dan 260 tekens maken.
 

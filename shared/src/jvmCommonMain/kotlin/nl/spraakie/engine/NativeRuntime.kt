@@ -23,7 +23,7 @@ data class GpuDevice(val name: String, val description: String, val memoryMb: Lo
 
 /**
  * Loads the native inference runtime (llama.cpp + whisper.cpp on a shared ggml). Everything runs on
- * this device, on its processor and, where available, its GPU; nothing is sent anywhere.
+ * this device, on its processor and, where available, its GPU or NPU; nothing is sent anywhere.
  */
 object NativeRuntime {
     @Volatile
@@ -57,6 +57,13 @@ object NativeRuntime {
     /** GPUs found in this process, dedicated ones first. Empty when none or when the GPU is off. */
     fun gpus(): List<GpuDevice> = GpuDevice.parse(nativeGpuDevices()).sortedBy { it.integrated }
 
+    /** Whether this build can run whisper's encoder on the Neural Engine (macOS on an Apple chip). */
+    fun hasNeuralEngine(platform: Platform): Boolean {
+        ensureLoaded(platform)
+        return nativeHasCoreMl()
+    }
+
+    private external fun nativeHasCoreMl(): Boolean
     private external fun nativeInit(nativeLibDir: String, loadGpu: Boolean)
     private external fun nativeGpuDevices(): String
     private external fun nativeSystemInfo(): String

@@ -3,15 +3,16 @@ package nl.spraakie.engine
 import java.io.File
 
 /**
- * Protects against GPU drivers that crash the app. Until the GPU has worked once on this computer,
- * a marker file exists while GPU work runs. If Spraakie stops during that work (crash), the marker
- * is still there at the next start: the GPU is then switched off until the user turns it on again.
+ * Protects against GPU (or NPU) drivers that crash the app. Until the accelerator has worked once on
+ * this computer, a marker file exists while its work runs. If Spraakie stops during that work (crash),
+ * the marker is still there at the next start: the accelerator is then switched off until the user
+ * turns it on again. [name] keeps the marker files of different accelerators apart ("gpu", "npu").
  */
-class GpuGuard(dir: File) {
+class GpuGuard(dir: File, name: String = "gpu") {
     @PublishedApi
-    internal val busyFile = File(dir, "gpu-busy")
-    private val proven = File(dir, "gpu-ok")
-    private val blocked = File(dir, "gpu-blocked")
+    internal val busyFile = File(dir, "$name-busy")
+    private val proven = File(dir, "$name-ok")
+    private val blocked = File(dir, "$name-blocked")
 
     init {
         if (busyFile.exists()) {
