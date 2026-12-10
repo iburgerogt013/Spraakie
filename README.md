@@ -24,7 +24,9 @@ let op: daarmee verdwijnen ook de notities en modellen van die versie.
   niet ondertekend, dus Windows SmartScreen vraagt om bevestiging ("Meer info → Toch uitvoeren").
 - **macOS** (Apple-chip of Intel): `.dmg`. Niet ondertekend door Apple: open de app de eerste keer met
   rechtermuisklik → Open.
-- **Linux** (x64): `.deb` (Debian, Ubuntu, Mint) of `.rpm` (Fedora, openSUSE).
+- **Linux** (x64): `.deb` (Debian, Ubuntu, Mint), `.rpm` (Fedora, openSUSE) of `.pkg.tar.zst` (Arch Linux,
+  Manjaro, EndeavourOS: `sudo pacman -U Spraakie-<versie>-arch-x64.pkg.tar.zst`). Voor andere distributies is er
+  een `.tar.gz` die je overal kunt uitpakken en starten met `Spraakie/bin/Spraakie`.
 
 Op een HiDPI-scherm neemt Spraakie de schaal van het bureaublad over (KDE Plasma, GNOME, `GDK_SCALE`,
 `QT_SCALE_FACTOR`, `Xft.dpi`). Te groot of te klein? Kies **Over → Weergavegrootte** of gebruik Ctrl + / Ctrl − /
