@@ -133,6 +133,11 @@ Elk platform moet op dat platform zelf gebouwd worden. Dat doet de GitHub-workfl
 [`desktop.yml`](.github/workflows/desktop.yml) voor Windows x64/ARM64, Linux x64 en macOS (Apple-chip en Intel),
 inclusief een MSIX-pakket voor de Microsoft Store. Zie [`microsoft-store/`](microsoft-store/README.md).
 
+**Release maken:** publiceer op GitHub een release met tag `v<versie>` (zelfde versie als in `gradle.properties`).
+De workflow bouwt dan alle desktopversies en zet ze, met controlegetallen, vanzelf bij die release. Bij een
+bestaande release kan het ook achteraf: **Actions → Desktop → Run workflow** met de tag. De Android-APK voeg je
+zelf toe (die wordt ondertekend met je eigen sleutel, die niet op GitHub staat).
+
 ### Release bouwen en ondertekenen
 
 Een release wordt ondertekend met de releasesleutel. Die staat **nooit** in de repository; geef de gegevens mee

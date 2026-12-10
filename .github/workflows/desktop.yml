@@ -1,21 +1,36 @@
 # Builds Spraakie for Windows, Linux and macOS. Every platform uses the same shared code as the
 # Android app; each OS/CPU is built natively on its own GitHub runner.
 #
-# Output (Actions run → Artifacts):
+# Output per platform, named Spraakie-<version>-<platform>.<ext>:
 #   Windows x64/ARM64: MSI and EXE installers + MSIX for the Microsoft Store
 #   Linux x64:         DEB and RPM
 #   macOS arm64/x64:   DMG
+# plus SHA256SUMS-<platform>.txt.
+#
+# Where they go:
+#   - Publishing a GitHub release: the files are attached to that release automatically.
+#   - "Run workflow" with a release tag (e.g. v2.0.0): attached to that existing release.
+#   - Pull requests and "Run workflow" without a tag: only under Actions → run → Artifacts.
 name: Desktop
 
 on:
+  release:
+    types: [published]
   workflow_dispatch:
-  push:
-    tags: ["v*"]
+    inputs:
+      tag:
+        description: "Release tag to build and attach the installers to (e.g. v2.0.0). Empty: only build."
+        required: false
+        default: ""
   pull_request:
     paths: ["shared/**", "desktopApp/**", "native/**", "gradle/**", "*.gradle.kts", ".github/workflows/desktop.yml"]
 
 permissions:
   contents: read
+
+env:
+  # The release to attach the installers to (empty for pull requests and plain manual runs).
+  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
 
 jobs:
   build:
@@ -32,6 +47,9 @@ jobs:
           - { name: macos-x64,     os: macos-15-intel, arch: x64 }
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Build exactly the code of the release tag.
+          ref: ${{ github.event.release.tag_name || inputs.tag || github.ref }}
 
       - uses: actions/setup-java@v4
         with:
@@ -83,20 +101,49 @@ jobs:
           -AppDir desktopApp/build/compose/binaries/main/app/Spraakie
           -Version ${{ steps.version.outputs.name }}
           -Arch ${{ matrix.arch }}
-          -Out desktopApp/build/compose/binaries/main/msix/Spraakie-${{ steps.version.outputs.name }}-${{ matrix.arch }}.msix
+          -Out desktopApp/build/compose/binaries/main/msix/Spraakie.msix
 
       - name: Smoke test (native libraries load)
         shell: bash
         run: ./gradlew :desktopApp:jvmTest --no-daemon
 
+      - name: Collect files (named per platform) and checksums
+        shell: bash
+        run: |
+          mkdir -p dist
+          for f in desktopApp/build/compose/binaries/main/{msi,exe,msix,deb,rpm,dmg}/*; do
+            [ -f "$f" ] || continue
+            cp "$f" "dist/Spraakie-${{ steps.version.outputs.name }}-${{ matrix.name }}.${f##*.}"
+          done
+          cd dist
+          if command -v sha256sum >/dev/null; then sha256sum Spraakie-* > SHA256SUMS-${{ matrix.name }}.txt
+          else shasum -a 256 Spraakie-* > SHA256SUMS-${{ matrix.name }}.txt; fi
+          ls -la
+
       - uses: actions/upload-artifact@v4
         with:
           name: spraakie-${{ steps.version.outputs.name }}-${{ matrix.name }}
-          path: |
-            desktopApp/build/compose/binaries/main/msi/*.msi
-            desktopApp/build/compose/binaries/main/exe/*.exe
-            desktopApp/build/compose/binaries/main/msix/*.msix
-            desktopApp/build/compose/binaries/main/deb/*.deb
-            desktopApp/build/compose/binaries/main/rpm/*.rpm
-            desktopApp/build/compose/binaries/main/dmg/*.dmg
+          path: dist/*
           if-no-files-found: error
+
+  # Attaches everything to the release once all platforms have built.
+  release:
+    name: Attach to release
+    needs: build
+    # Also when one platform failed: attach what did build.
+    if: ${{ !cancelled() && (github.event_name == 'release' || inputs.tag != '') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Upload to release ${{ env.RELEASE_TAG }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la dist
+          gh release upload "$RELEASE_TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
