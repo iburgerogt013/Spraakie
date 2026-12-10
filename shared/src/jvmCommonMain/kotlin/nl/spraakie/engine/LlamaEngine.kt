@@ -52,8 +52,9 @@ class LlamaEngine(
             NativeRuntime.ensureLoaded(platform)
             val gpu = useGpu()
             val npu = useNpu() && NativeRuntime.npuBackendsLoaded && !npuFailed
-            guard.watchOrRun(gpu) {
-                npuGuard.watchOrRun(npu) {
+            val work = "llama-${model.name}"
+            guard.watchOrRun(gpu, work = work) {
+                npuGuard.watchOrRun(npu, work = work) {
                     val h = withContext(Dispatchers.IO) { ensureModel(model, contextSize, threads, gpu, npu) }
                         ?: return@watchOrRun null
                     val session = Session(h)

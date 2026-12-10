@@ -70,8 +70,9 @@ class WhisperEngine(
             CoreMlEncoder.isInstalled(model) ||
                 (!intelNpuFailed && OpenVinoEncoder.isInstalled(model) && NativeRuntime.openVinoNpu(platform))
             )
-        guard.watchOrRun(gpu) {
-            npuGuard.watchOrRun(npu) {
+        val work = "whisper-${model.name}"
+        guard.watchOrRun(gpu, work = work) {
+            npuGuard.watchOrRun(npu, work = work) {
                 transcribeLocked(model, gpu, npu, pcmFile, language, threads, accurate, wordTimestamps, onProgress, onSegment)
             }
         }

@@ -13,6 +13,7 @@ import android.provider.OpenableColumns
 import nl.spraakie.audio.AndroidAudioRecorder
 import nl.spraakie.audio.AudioDecoder
 import nl.spraakie.engine.PreviousExit
+import nl.spraakie.engine.Tombstone
 import java.io.File
 import java.io.InputStream
 
@@ -57,10 +58,15 @@ class AndroidPlatform(context: Context) : Platform {
             appendLine("Reden: ${reasonName(last.reason)} (${last.reason}), status ${last.status}")
             last.description?.takeIf { it.isNotBlank() }?.let { appendLine("Beschrijving: $it") }
             appendLine("Geheugen: PSS ${last.pss / 1024} MB, RSS ${last.rss / 1024} MB, belang ${last.importance}")
-            val trace = runCatching { last.traceInputStream?.use { traceLines(readAtMost(it, 4 shl 20)) } }.getOrNull()
-            if (!trace.isNullOrEmpty()) {
-                appendLine("Spoor:")
-                trace.forEach { appendLine("  $it") }
+            val bytes = runCatching { last.traceInputStream?.use { readAtMost(it, 8 shl 20) } }.getOrNull()
+            if (bytes != null && bytes.isNotEmpty()) {
+                val tombstone = if (last.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) Tombstone.describe(bytes) else null
+                if (tombstone != null) {
+                    appendLine(tombstone)
+                } else {
+                    appendLine("Spoor:")
+                    traceLines(bytes).forEach { appendLine("  $it") }
+                }
             }
         }.trimEnd()
         return PreviousExit(last.timestamp, crashed, summary)

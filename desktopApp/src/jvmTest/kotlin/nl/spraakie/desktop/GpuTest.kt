@@ -100,6 +100,17 @@ class GpuTest {
     }
 
     @Test
+    fun guardProvesTheGpuPerModel() {
+        val dir = Files.createTempDirectory("guard").toFile()
+        val guard = GpuGuard(dir)
+        guard.watch(true, work = "whisper-ggml-base.bin") {}
+        // Proven for that model: no marker next time.
+        guard.watch(true, work = "whisper-ggml-base.bin") { assertFalse(File(dir, "gpu-busy").exists()) }
+        // Another model is watched until it has worked once.
+        guard.watch(true, work = "whisper-ggml-small-q5_1.bin") { assertTrue(File(dir, "gpu-busy").exists()) }
+    }
+
+    @Test
     fun guardAsksHowTheAppStopped() {
         val dir = Files.createTempDirectory("guard").toFile()
         val busy = File(dir, "gpu-busy")
