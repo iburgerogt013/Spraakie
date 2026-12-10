@@ -29,4 +29,11 @@ jbyteArray to_bytes(JNIEnv * env, const std::string & s);
 // Length of the longest prefix of `s` that does not end in an incomplete UTF-8 sequence.
 size_t complete_utf8_prefix(const std::string & s);
 
+// True when nativeInit loaded the GPU backends (acceleration not switched off) and found a GPU.
+bool gpu_available();
+
+// Index of the GPU whisper should use, counted over GPU + integrated GPU devices as whisper does:
+// the first dedicated GPU if there is one, else the first integrated GPU. -1 when there is none.
+int whisper_gpu_index();
+
 } // namespace spraakie

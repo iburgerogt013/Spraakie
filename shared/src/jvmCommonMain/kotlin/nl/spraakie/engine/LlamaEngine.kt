@@ -14,8 +14,20 @@ sealed interface GenerationResult {
     data class Failed(val message: String) : GenerationResult
 }
 
-/** On-device text generation with llama.cpp. One model is kept in memory at a time. */
-class LlamaEngine(private val platform: Platform) {
+/**
+ * On-device text generation with llama.cpp. One model is kept in memory at a time.
+ * [useGpu] is asked before each model load; the GPU is used when it is on and there is one.
+ */
+class LlamaEngine(
+    private val platform: Platform,
+    private val useGpu: () -> Boolean = { true },
+    private val guard: GpuGuard? = null,
+) {
+    /** Whether the loaded model runs on the GPU (false before the first load). */
+    @Volatile
+    var onGpu: Boolean = false
+        private set
+
     private val mutex = Mutex()
     private var handle = 0L
     private var loadedKey: String? = null
@@ -24,8 +36,11 @@ class LlamaEngine(private val platform: Platform) {
     suspend fun <T> withModel(model: File, contextSize: Int, threads: Int, block: suspend (Session) -> T): T? =
         mutex.withLock {
             NativeRuntime.ensureLoaded(platform)
-            val h = withContext(Dispatchers.IO) { ensureModel(model, contextSize, threads) } ?: return@withLock null
-            block(Session(h))
+            val gpu = useGpu()
+            guard.watchOrRun(gpu) {
+                val h = withContext(Dispatchers.IO) { ensureModel(model, contextSize, threads, gpu) }
+                if (h == null) null else block(Session(h))
+            }
         }
 
     suspend fun release() = mutex.withLock {
@@ -34,18 +49,19 @@ class LlamaEngine(private val platform: Platform) {
         loadedKey = null
     }
 
-    private fun ensureModel(model: File, contextSize: Int, threads: Int): Long? {
-        val key = "${model.absolutePath}|$contextSize|$threads"
+    private fun ensureModel(model: File, contextSize: Int, threads: Int, gpu: Boolean): Long? {
+        val key = "${model.absolutePath}|$contextSize|$threads|$gpu"
         if (handle != 0L && loadedKey == key) return handle
         if (handle != 0L) {
             LlamaNative.nativeFree(handle)
             handle = 0L
             loadedKey = null
         }
-        val h = LlamaNative.nativeLoad(model.absolutePath, contextSize, threads)
+        val h = LlamaNative.nativeLoad(model.absolutePath, contextSize, threads, gpu)
         if (h == 0L) return null
         handle = h
         loadedKey = key
+        onGpu = LlamaNative.nativeUsesGpu(h)
         return h
     }
 

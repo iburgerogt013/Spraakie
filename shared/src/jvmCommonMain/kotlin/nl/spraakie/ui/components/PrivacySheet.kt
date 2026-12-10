@@ -89,7 +89,7 @@ fun PrivacySheet(
                 PrivacyRow(
                     Icons.Rounded.GraphicEq,
                     "Spraakherkenning op ${words.yours}",
-                    (speechModel ?: "Whisper") + " draait op de processor van ${words.thisOne}.",
+                    (speechModel ?: "Whisper") + " draait op de processor (of de GPU) van ${words.thisOne}.",
                 )
                 PrivacyRow(
                     Icons.Rounded.AutoAwesome,

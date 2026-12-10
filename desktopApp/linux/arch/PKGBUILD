@@ -12,8 +12,9 @@ url="https://github.com/iburgerogt013/Spraakie"
 license=('LicenseRef-Spraakie')
 # Java, whisper.cpp, llama.cpp and sherpa-onnx are bundled; these are the system libraries they use.
 depends=('glibc' 'gcc-libs' 'zlib' 'alsa-lib' 'fontconfig' 'libx11' 'libxext' 'libxrender' 'libxtst'
-         'libxi' 'libglvnd' 'ttf-font' 'hicolor-icon-theme')
-optdepends=('ffmpeg: M4A/AAC-audiobestanden openen'
+         'libxi' 'libglvnd' 'ttf-font' 'hicolor-icon-theme' 'vulkan-icd-loader')
+optdepends=('vulkan-driver: GPU-versnelling (meestal al geïnstalleerd met je videodriver)'
+            'ffmpeg: M4A/AAC-audiobestanden openen'
             'pipewire-alsa: microfoon via PipeWire'
             'pulseaudio-alsa: microfoon via PulseAudio')
 # The bundled Java runtime and native libraries must stay as built.

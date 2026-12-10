@@ -12,6 +12,7 @@ namespace {
 
 struct WhisperHandle {
     whisper_context * ctx = nullptr;
+    bool gpu = false;
     std::atomic<bool> abort{false};
 };
 
@@ -124,20 +125,34 @@ bool should_abort(void * user_data) {
 } // namespace
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_nl_spraakie_engine_WhisperNative_nativeLoad(JNIEnv * env, jobject /*thiz*/, jstring model_path) {
+Java_nl_spraakie_engine_WhisperNative_nativeLoad(JNIEnv * env, jobject /*thiz*/, jstring model_path, jboolean use_gpu) {
     const std::string path = spraakie::to_utf8(env, model_path);
     whisper_context_params cparams = whisper_context_default_params();
-    cparams.use_gpu = false;
     cparams.flash_attn = true;
+    const int gpu = use_gpu ? spraakie::whisper_gpu_index() : -1;
+    cparams.use_gpu = gpu >= 0;
+    cparams.gpu_device = std::max(gpu, 0);
 
     whisper_context * ctx = whisper_init_from_file_with_params(path.c_str(), cparams);
+    if (ctx == nullptr && cparams.use_gpu) {
+        LOGW("whisper: could not load %s on the GPU, using the CPU", path.c_str());
+        cparams.use_gpu = false;
+        ctx = whisper_init_from_file_with_params(path.c_str(), cparams);
+    }
     if (ctx == nullptr) {
         LOGE("whisper: failed to load model %s", path.c_str());
         return 0;
     }
     auto * handle = new WhisperHandle();
     handle->ctx = ctx;
+    handle->gpu = cparams.use_gpu;
     return reinterpret_cast<jlong>(handle);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_nl_spraakie_engine_WhisperNative_nativeUsesGpu(JNIEnv * /*env*/, jobject /*thiz*/, jlong ptr) {
+    auto * handle = reinterpret_cast<WhisperHandle *>(ptr);
+    return handle != nullptr && handle->gpu;
 }
 
 extern "C" JNIEXPORT void JNICALL

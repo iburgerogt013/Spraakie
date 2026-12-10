@@ -69,11 +69,18 @@ import nl.spraakie.AppContainer
 import nl.spraakie.BuildInfo
 import nl.spraakie.data.Settings
 import nl.spraakie.data.SettingsRepository
+import nl.spraakie.engine.GpuDevice
 import nl.spraakie.engine.NativeRuntime
 import nl.spraakie.ui.components.SpraakieTopBar
 import nl.spraakie.ui.theme.LocalSpraakieColors
 
-private data class EngineInfo(val whisper: String, val llama: String, val cpu: String, val sherpa: String? = null)
+private data class EngineInfo(
+    val whisper: String,
+    val llama: String,
+    val cpu: String,
+    val sherpa: String? = null,
+    val gpus: List<GpuDevice> = emptyList(),
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,6 +98,7 @@ fun AboutScreen(container: AppContainer, onLocalClick: () -> Unit) {
                     NativeRuntime.llamaVersion(),
                     NativeRuntime.systemInfo(),
                     container.diarizer.version(),
+                    NativeRuntime.gpus(),
                 )
             }.getOrElse { EngineInfo("?", "?", it.message ?: "") }
         }
@@ -128,6 +136,20 @@ fun AboutScreen(container: AppContainer, onLocalClick: () -> Unit) {
                 )
                 HorizontalDivider()
                 ThreadsSetting(settings.threads) { n -> scope.launch { container.settings.setThreads(n) } }
+                HorizontalDivider()
+                var blocked by remember { mutableStateOf(container.gpuGuard.isBlocked) }
+                GpuSetting(
+                    on = settings.gpu && !blocked,
+                    blocked = blocked,
+                    gpus = engine?.gpus,
+                    needsRestart = engine != null && !NativeRuntime.gpuBackendsLoaded,
+                ) { on ->
+                    if (on) {
+                        container.gpuGuard.reset()
+                        blocked = false
+                    }
+                    scope.launch { container.settings.setGpu(on) }
+                }
                 HorizontalDivider()
                 Column(Modifier.padding(16.dp)) {
                     Text("Taal van samenvattingen", style = MaterialTheme.typography.bodyLarge)
@@ -339,6 +361,26 @@ private fun ThreadsSetting(current: Int, onChange: (Int) -> Unit) {
 }
 
 @Composable
+private fun GpuSetting(on: Boolean, blocked: Boolean, gpus: List<GpuDevice>?, needsRestart: Boolean, onChange: (Boolean) -> Unit) {
+    val words = LocalDeviceWords.current
+    val gpu = gpus?.firstOrNull()
+    val text = when {
+        blocked -> "Uitgezet omdat Spraakie vastliep tijdens het gebruik van de GPU. Zet de schakelaar aan om het opnieuw te proberen."
+        !on -> "Uit: alles draait op de processor."
+        gpus == null -> "Zoeken naar een GPU…"
+        needsRestart -> "Herstart Spraakie om de GPU te gebruiken."
+        gpu == null -> "Geen geschikte GPU gevonden in ${words.thisOne}; Spraakie gebruikt de processor."
+        else -> "Sneller transcriberen en samenvatten met ${gpu.label}. Lukt dat niet, dan gebruikt Spraakie de processor."
+    }
+    ListItem(
+        headlineContent = { Text("Versnelling met de GPU") },
+        supportingContent = { Text(text) },
+        trailingContent = { Switch(checked = on, onCheckedChange = onChange) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    )
+}
+
+@Composable
 private fun TechnicalCard(engine: EngineInfo?, device: String) {
     var showCpu by remember { mutableStateOf(false) }
     SectionCard("Techniek") {
@@ -355,6 +397,14 @@ private fun TechnicalCard(engine: EngineInfo?, device: String) {
                 },
             )
             TechRow(LocalDeviceWords.current.kind.capitalized(), device)
+            TechRow(
+                "GPU",
+                when {
+                    engine == null -> "…"
+                    engine.gpus.isEmpty() -> "geen (of uitgezet)"
+                    else -> engine.gpus.joinToString("\n") { it.label }
+                },
+            )
             ListItem(
                 headlineContent = { Text("Processorfuncties") },
                 trailingContent = { Icon(if (showCpu) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null) },

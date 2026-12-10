@@ -88,9 +88,12 @@ class DesktopPlatform(
         DesktopAudioDecoder.decodeToPcm16(this, source, output, onProgress)
 
     companion object {
-        /** Load order: dependencies first. Missing optional ones (e.g. ggml-metal) are skipped. */
+        /**
+         * Load order: dependencies first. Missing optional ones are skipped. OpenCL.dll (Windows ARM64
+         * only) is loaded up front so the OpenCL GPU backend that ggml loads later can find it.
+         */
         private val dependencies = mapOf(
-            "spraakie" to listOf("ggml-base", "ggml", "llama"),
+            "spraakie" to listOf("OpenCL", "ggml-base", "ggml", "llama"),
             "spraakie-diarize" to listOf("onnxruntime", "sherpa-onnx-c-api"),
         )
 

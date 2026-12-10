@@ -57,9 +57,6 @@ if(NOT ANDROID)
         set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod" CACHE STRING "" FORCE)
     endif()
     if(APPLE)
-        # Apple GPUs via Metal, with the shaders embedded in the library.
-        set(GGML_METAL ON CACHE BOOL "" FORCE)
-        set(GGML_METAL_EMBED_LIBRARY ON CACHE BOOL "" FORCE)
         set(GGML_CPU_ALL_VARIANTS OFF CACHE BOOL "" FORCE) # not supported for Apple targets
     endif()
     # Libraries find each other next to themselves.
@@ -74,7 +71,68 @@ if(NOT ANDROID)
     find_package(JNI REQUIRED)
 endif()
 
-# llama.cpp (+ ggml): builds libllama.so, libggml*.so and the CPU backend variants.
+# ---------------------------------------------------------------------------
+# GPU backends. Each is a separate library that ggml loads at startup; when a computer has no
+# suitable GPU or driver, that library simply does not load and the CPU is used.
+#   macOS (Apple chip):           Metal
+#   Windows x64, Linux:           Vulkan (NVIDIA, AMD, Intel)
+#   Windows ARM64, Android arm64: OpenCL with the Adreno-optimised kernels (Snapdragon)
+# -DSPRAAKIE_GPU=OFF builds without (e.g. on a machine without the Vulkan SDK).
+# ---------------------------------------------------------------------------
+option(SPRAAKIE_GPU "Build the GPU backends" ON)
+set(SPRAAKIE_OPENCL OFF)
+if(SPRAAKIE_GPU)
+    string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" SPRAAKIE_CPU)
+    if(APPLE)
+        # Metal, with the shaders embedded. Intel Macs: their GPUs are usually slower than the CPU here.
+        if(CMAKE_OSX_ARCHITECTURES MATCHES "arm64" OR (NOT CMAKE_OSX_ARCHITECTURES AND SPRAAKIE_CPU MATCHES "^(arm64|aarch64)$"))
+            set(GGML_METAL ON CACHE BOOL "" FORCE)
+            set(GGML_METAL_EMBED_LIBRARY ON CACHE BOOL "" FORCE)
+        else()
+            set(GGML_METAL OFF CACHE BOOL "" FORCE)
+        endif()
+    elseif(ANDROID)
+        if(ANDROID_ABI STREQUAL "arm64-v8a")
+            set(SPRAAKIE_OPENCL ON)
+        endif()
+    elseif(WIN32 AND SPRAAKIE_CPU MATCHES "^(arm64|aarch64)$")
+        set(SPRAAKIE_OPENCL ON)
+    else()
+        set(GGML_VULKAN ON CACHE BOOL "" FORCE)
+    endif()
+elseif(APPLE)
+    set(GGML_METAL OFF CACHE BOOL "" FORCE)
+endif()
+
+if(SPRAAKIE_OPENCL)
+    # OpenCL headers + the Khronos ICD loader (Apache 2.0), built with the same toolchain. ggml links
+    # against the loader; Windows ships it as OpenCL.dll next to the app (it finds the Qualcomm driver),
+    # Android uses the phone's own libOpenCL.so instead (the loader is left out of the app).
+    FetchContent_Declare(opencl_headers
+        GIT_REPOSITORY https://github.com/KhronosGroup/OpenCL-Headers.git
+        GIT_TAG        v2026.05.29
+        GIT_SHALLOW    TRUE)
+    FetchContent_Declare(opencl_icd_loader
+        GIT_REPOSITORY https://github.com/KhronosGroup/OpenCL-ICD-Loader.git
+        GIT_TAG        v2026.05.29
+        GIT_SHALLOW    TRUE)
+    set(OPENCL_HEADERS_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+    set(OPENCL_ICD_LOADER_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+    set(OPENCL_ICD_LOADER_BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
+    set(ENABLE_OPENCL_LAYERINFO OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(opencl_headers opencl_icd_loader)
+    # Point ggml's find_package(OpenCL) at these: it then links the loader target directly.
+    set(OpenCL_INCLUDE_DIR "${opencl_headers_SOURCE_DIR}" CACHE PATH "" FORCE)
+    set(OpenCL_LIBRARY OpenCL CACHE STRING "" FORCE)
+    set(GGML_OPENCL ON CACHE BOOL "" FORCE)
+    set(GGML_OPENCL_EMBED_KERNELS ON CACHE BOOL "" FORCE)
+    set(GGML_OPENCL_USE_ADRENO_KERNELS ON CACHE BOOL "" FORCE)
+    # Qualcomm's precompiled kernel library has its own licence: not used.
+    set(GGML_OPENCL_USE_ADRENO_BIN_KERNELS OFF CACHE BOOL "" FORCE)
+    set(GGML_OPENCL_ADRENO_BIN_KERNELS_FETCH OFF CACHE BOOL "" FORCE)
+endif()
+
+# llama.cpp (+ ggml): builds libllama.so, libggml*.so and the CPU and GPU backends.
 FetchContent_MakeAvailable(llama_cpp)
 
 # whisper.cpp: only the sources are needed, it is built below against llama.cpp's ggml.

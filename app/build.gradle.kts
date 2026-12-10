@@ -182,6 +182,9 @@ android {
         jniLibs {
             // Model files are memory-mapped; extracted libs keep backend discovery simple.
             useLegacyPackaging = true
+            // The OpenCL loader is only needed for linking: on the phone the GPU backend uses the
+            // phone's own libOpenCL.so (Snapdragon/Adreno), declared in the manifest.
+            excludes += "**/libOpenCL.so"
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

@@ -60,6 +60,8 @@ abstract class BuildDesktopNative : DefaultTask() {
     @get:Input abstract val sherpaVersion: Property<String>
     @get:Input abstract val sherpaPackage: Property<String>
     @get:Input abstract val sherpaSha256: Property<String>
+    /** Build the GPU backends (Vulkan/OpenCL/Metal); -Pspraakie.gpu=false builds without. */
+    @get:Input abstract val gpu: Property<Boolean>
     @get:InputDirectory abstract val sourceDir: DirectoryProperty
     @get:Internal abstract val workDir: DirectoryProperty
     @get:Internal abstract val cacheDir: DirectoryProperty
@@ -76,6 +78,7 @@ abstract class BuildDesktopNative : DefaultTask() {
         val configure = mutableListOf(
             "cmake", "-S", sourceDir.get().asFile.absolutePath, "-B", build.absolutePath,
             "-DCMAKE_BUILD_TYPE=Release", "-DSPRAAKIE_SHERPA_LIB_DIR=${sherpaDir.absolutePath}",
+            "-DSPRAAKIE_GPU=${if (gpu.get()) "ON" else "OFF"}",
         )
         if (!windows) configure += listOf("-G", "Ninja")
         if (windows) configure += listOf("-A", if (platformId.get().endsWith("arm64")) "ARM64" else "x64")
@@ -87,7 +90,8 @@ abstract class BuildDesktopNative : DefaultTask() {
         val out = outputDir.get().asFile
         fs.delete { delete(out) }
         out.mkdirs()
-        val libPattern = Regex("""^(lib)?(spraakie|spraakie-diarize|llama|ggml.*)\.(so|dylib|dll)$""")
+        // OpenCL.dll: the OpenCL loader for the Snapdragon GPU on Windows ARM64.
+        val libPattern = Regex("""^(lib)?(spraakie|spraakie-diarize|llama|ggml.*)\.(so|dylib|dll)$|^OpenCL\.dll$""")
         build.walkTopDown().filter { it.isFile && !Files.isSymbolicLink(it.toPath()) && libPattern.matches(it.name) }.forEach { it.copyTo(File(out, it.name), true) }
         val sherpaLibs = Regex("""^(lib)?(sherpa-onnx-c-api|onnxruntime|onnxruntime_providers_shared)\.(so|dylib|dll)$""")
         sherpaDir.listFiles().orEmpty().filter { sherpaLibs.matches(it.name) }.forEach { it.copyTo(File(out, it.name), true) }
@@ -134,6 +138,7 @@ val buildNative = tasks.register<BuildDesktopNative>("buildNative") {
     sherpaVersion.set(sherpaVersionValue)
     sherpaPackage.set(pkg.name)
     sherpaSha256.set(pkg.sha256)
+    gpu.set(providers.gradleProperty("spraakie.gpu").map { it.toBoolean() }.orElse(true))
     sourceDir.set(rootProject.layout.projectDirectory.dir("native"))
     workDir.set(layout.buildDirectory.dir("native/$hostPlatformId"))
     cacheDir.set(File(gradle.gradleUserHomeDir, "caches/spraakie"))
@@ -255,5 +260,7 @@ tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(bu
 tasks.matching { it.name == "jvmTest" }.configureEach {
     dependsOn(buildNative)
     (this as Test).systemProperty("spraakie.nativeDir", resourcesRoot.get().dir(hostPlatformId).asFile.absolutePath)
+    // The native runtime is set up once per process (GPU on or off): one JVM per test class.
+    forkEvery = 1
     (this as Test).testLogging { showStandardStreams = true }
 }
