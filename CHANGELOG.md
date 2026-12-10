@@ -1,5 +1,16 @@
 # Wijzigingen
 
+## 2.0.1 – 10 december 2026
+
+### Computer
+- Scherpe en goed leesbare weergave op HiDPI-schermen onder Linux: Spraakie neemt de schaal van KDE Plasma,
+  GNOME en andere bureaubladen over (eerder was alles te klein). Het venster opent ook groter.
+- Nieuw: **Weergavegrootte** onder Over → Instellingen (75%–250%), en sneltoetsen Ctrl + / Ctrl − / Ctrl 0
+  (Cmd op de Mac). Handig als je alles net wat groter of kleiner wilt.
+
+### Voor Android
+- Geen veranderingen.
+
 ## 2.0.0 – 10 december 2026
 
 ### Nieuw: Spraakie voor Windows, macOS en Linux

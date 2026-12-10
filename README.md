@@ -26,6 +26,10 @@ let op: daarmee verdwijnen ook de notities en modellen van die versie.
   rechtermuisklik → Open.
 - **Linux** (x64): `.deb` (Debian, Ubuntu, Mint) of `.rpm` (Fedora, openSUSE).
 
+Op een HiDPI-scherm neemt Spraakie de schaal van het bureaublad over (KDE Plasma, GNOME, `GDK_SCALE`,
+`QT_SCALE_FACTOR`, `Xft.dpi`). Te groot of te klein? Kies **Over → Weergavegrootte** of gebruik Ctrl + / Ctrl − /
+Ctrl 0. De automatische schaal kun je ook zelf vastzetten, bijvoorbeeld `SPRAAKIE_SCALE=1.5 /opt/spraakie/bin/Spraakie`.
+
 Werkgeheugen: 8 GB aanbevolen (4 GB is genoeg voor de kleine modellen). De app gebruikt alle
 processortypes van oud (SSE4.2) tot nieuw (AVX-512, Apple-chip met Metal) en kiest zelf de snelste route.
 Je notities staan in `%LOCALAPPDATA%\Spraakie` (Windows), `~/Library/Application Support/Spraakie` (macOS)

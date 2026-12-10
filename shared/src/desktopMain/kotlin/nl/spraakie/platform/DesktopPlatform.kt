@@ -40,6 +40,7 @@ class DesktopPlatform(
     dataDirOverride: File? = null,
 ) : Platform {
     override val name: String = os.label
+    override val supportsZoom: Boolean get() = true
 
     override val dataDir: File = (dataDirOverride ?: defaultDataDir(os)).apply { mkdirs() }
     override val cacheDir: File = File(dataDir, "cache").apply { mkdirs() }

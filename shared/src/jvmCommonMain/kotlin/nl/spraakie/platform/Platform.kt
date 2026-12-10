@@ -29,6 +29,9 @@ interface Platform {
     /** E.g. "Google Pixel 9, Android 16" or "Windows 11, x64". */
     val deviceDescription: String
 
+    /** True where the user can zoom the whole interface (desktop windows). */
+    val supportsZoom: Boolean get() = false
+
     /** Loads a bundled native library by its short name, e.g. "spraakie". */
     fun loadNativeLibrary(name: String)
 

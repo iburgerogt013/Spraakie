@@ -29,6 +29,8 @@ data class Settings(
     val diarize: Boolean = false,
     /** Expected number of speakers; 0 = detect automatically. */
     val speakerCount: Int = 0,
+    /** Desktop zoom in percent, on top of the automatic screen scaling (100 = normal). */
+    val zoom: Int = 100,
 )
 
 class SettingsRepository(file: File) {
@@ -44,6 +46,7 @@ class SettingsRepository(file: File) {
         val lastStyle = stringPreferencesKey("last_style")
         val diarize = booleanPreferencesKey("diarize")
         val speakerCount = intPreferencesKey("speaker_count")
+        val zoom = intPreferencesKey("zoom")
     }
 
     val settings: Flow<Settings> = dataStore.data.map { p -> p.toSettings() }
@@ -60,6 +63,7 @@ class SettingsRepository(file: File) {
             lastStyle = this[Keys.lastStyle] ?: d.lastStyle,
             diarize = this[Keys.diarize] ?: d.diarize,
             speakerCount = this[Keys.speakerCount] ?: d.speakerCount,
+            zoom = this[Keys.zoom] ?: d.zoom,
         )
     }
 
@@ -72,8 +76,15 @@ class SettingsRepository(file: File) {
     suspend fun setLastStyle(style: String) = dataStore.edit { it[Keys.lastStyle] = style }
     suspend fun setDiarize(on: Boolean) = dataStore.edit { it[Keys.diarize] = on }
     suspend fun setSpeakerCount(n: Int) = dataStore.edit { it[Keys.speakerCount] = n }
+    suspend fun setZoom(percent: Int) = dataStore.edit { it[Keys.zoom] = percent.coerceIn(MIN_ZOOM, MAX_ZOOM) }
 
     companion object {
+        const val MIN_ZOOM = 50
+        const val MAX_ZOOM = 300
+
+        /** Zoom steps offered in the app (and used by Ctrl +/- on the desktop). */
+        val zoomSteps = listOf(75, 90, 100, 110, 125, 150, 175, 200, 250)
+
         fun effectiveThreads(setting: Int): Int {
             if (setting > 0) return setting
             val cores = Runtime.getRuntime().availableProcessors()
