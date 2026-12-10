@@ -142,6 +142,8 @@ val buildNative = tasks.register<BuildDesktopNative>("buildNative") {
 }
 
 val versionName = providers.gradleProperty("spraakie.versionName").get()
+val appDescription = "Spraak naar tekst en samenvattingen, volledig op je computer."
+val appCopyright = "© 2026 Spraakie"
 
 compose.desktop {
     application {
@@ -152,14 +154,14 @@ compose.desktop {
         nativeDistributions {
             appResourcesRootDir.set(resourcesRoot)
             // Installers: MSI/EXE for Windows (MSIX for the Microsoft Store is made from the app image
-            // in CI), DEB/RPM for Linux, DMG/PKG for macOS.
-            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.Dmg, TargetFormat.Pkg)
+            // in CI), DEB for Linux, DMG/PKG for macOS. The RPM is made by our own packageRpm task below.
+            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Dmg, TargetFormat.Pkg)
             packageName = "Spraakie"
             // Installers need a numeric x.y.z version.
             packageVersion = versionName
-            description = "Spraak naar tekst en samenvattingen, volledig op je computer."
+            description = appDescription
             vendor = "Spraakie"
-            copyright = "© 2026 Spraakie"
+            copyright = appCopyright
             licenseFile.set(rootProject.file("desktopApp/LICENSE-THIRD-PARTY.txt"))
             modules("java.desktop", "java.naming", "jdk.unsupported", "java.net.http")
 
@@ -191,6 +193,59 @@ compose.desktop {
             }
         }
     }
+}
+
+// RPM: jpackage from the app image with our own spec (linux/spraakie.spec). jpackage's standard
+// spec removes the menu entry when the *old* package is removed during an upgrade, so after
+// "dnf install" of a new version Spraakie vanished from the menu. Compose cannot pass a resource
+// directory to jpackage, hence this task instead of Compose's RPM format.
+val packageRpm = tasks.register<Exec>("packageRpm") {
+    group = "compose desktop"
+    description = "Builds the Linux RPM (jpackage with a spec that keeps the menu entry on upgrades)."
+    onlyIf { hostOs == "linux" }
+    dependsOn("createDistributable")
+    val appImage = layout.buildDirectory.dir("compose/binaries/main/app/Spraakie")
+    val dest = layout.buildDirectory.dir("compose/binaries/main/rpm")
+    val specDir = project.file("linux")
+    inputs.dir(appImage)
+    inputs.dir(specDir)
+    inputs.property("version", versionName)
+    outputs.dir(dest)
+    executable = File(System.getProperty("java.home"), "bin/jpackage").path
+    args(
+        "--type", "rpm",
+        "--app-image", appImage.get().asFile.path,
+        "--dest", dest.get().asFile.path,
+        "--resource-dir", specDir.path,
+        "--name", "Spraakie",
+        "--app-version", versionName,
+        "--vendor", "Spraakie",
+        "--description", appDescription,
+        "--copyright", appCopyright,
+        "--license-file", rootProject.file("desktopApp/LICENSE-THIRD-PARTY.txt").path,
+        "--icon", project.file("icons/spraakie.png").path,
+        "--linux-package-name", "spraakie",
+        "--linux-app-category", "Office",
+        "--linux-menu-group", "Office",
+        "--verbose",
+    )
+    doFirst { dest.get().asFile.let { it.deleteRecursively(); it.mkdirs() } }
+    doLast {
+        // Make sure jpackage really used our spec (its placeholders could change in a newer JDK).
+        val rpm = dest.get().asFile.listFiles { f -> f.name.endsWith(".rpm") }?.singleOrNull()
+            ?: throw GradleException("packageRpm: no .rpm in ${dest.get().asFile}")
+        val scripts = ProcessBuilder("rpm", "-qp", "--scripts", rpm.path).redirectErrorStream(true).start()
+            .let { p -> p.inputStream.bufferedReader().readText().also { p.waitFor() } }
+        if ("posttrans" !in scripts || "xdg-desktop-menu install" !in scripts.substringAfter("posttrans")) {
+            throw GradleException("packageRpm: ${rpm.name} lacks the %posttrans menu fix:\n$scripts")
+        }
+        if (scripts.contains("[A-Z]{2,}_[A-Z_]{2,}".toRegex())) {
+            throw GradleException("packageRpm: unreplaced placeholder in ${rpm.name}:\n$scripts")
+        }
+    }
+}
+tasks.matching { it.name == "packageDistributionForCurrentOS" }.configureEach {
+    if (hostOs == "linux") dependsOn(packageRpm)
 }
 
 // Running or packaging the app needs the native libraries first.

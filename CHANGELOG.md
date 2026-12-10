@@ -1,5 +1,15 @@
 # Wijzigingen
 
+## 2.0.2 – 10 december 2026
+
+### Linux
+- Na het bijwerken met het RPM-pakket (Fedora, openSUSE) verdween Spraakie uit het menu, zodat je eerst
+  moest de-installeren. Dat is opgelost: de menu-ingang blijft voortaan staan, ook bij de update vanaf 2.0.0
+  of 2.0.1.
+
+### Voor Android, Windows en macOS
+- Geen veranderingen.
+
 ## 2.0.1 – 10 december 2026
 
 ### Computer
