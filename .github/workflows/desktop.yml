@@ -120,9 +120,13 @@ jobs:
           -Arch ${{ matrix.arch }}
           -Out desktopApp/build/compose/binaries/main/msix/Spraakie.msix
 
-      - name: Smoke test (native libraries load; Vulkan via lavapipe on Linux; Core ML on Apple chips)
+      - name: Smoke test (native libraries load; Vulkan via lavapipe on Linux; Core ML on Apple chips; OpenVINO on x64)
         shell: bash
         run: |
+          if [ "${{ matrix.name }}" = linux-x64 ] || [ "${{ matrix.name }}" = windows-x64 ]; then
+            # The OpenVINO libraries for the Intel NPU must be bundled and load (the runners have no NPU).
+            export SPRAAKIE_EXPECT_OPENVINO=1
+          fi
           if [ "${{ runner.os }}" = Linux ]; then
             # Use the software Vulkan device (ggml skips it by default) and require that it is found.
             export GGML_VK_VISIBLE_DEVICES=0 SPRAAKIE_EXPECT_GPU=1

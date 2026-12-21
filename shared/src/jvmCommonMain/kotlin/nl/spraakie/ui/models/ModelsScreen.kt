@@ -68,6 +68,8 @@ import nl.spraakie.platform.rememberFilePicker
 import nl.spraakie.ui.components.formatBytes
 import nl.spraakie.data.Settings
 import nl.spraakie.model.ModelKind
+import nl.spraakie.model.ModelPart
+import nl.spraakie.model.NpuEncoderKind
 import nl.spraakie.model.ModelSpec
 import nl.spraakie.model.ModelState
 import nl.spraakie.ui.components.SpraakieTopBar
@@ -85,10 +87,17 @@ fun ModelsScreen(container: AppContainer, onLocalClick: () -> Unit) {
     var toDelete by remember { mutableStateOf<ModelSpec?>(null) }
     // 0 means unknown; then we don't block downloads.
     val freeBytes = remember(states) { container.platform.freeBytes() }
-    // Macs with an Apple chip can run the speech model's encoder on the Neural Engine.
-    val neuralEngine by produceState(false) {
-        if (container.platform.name == "macOS") {
-            value = withContext(Dispatchers.IO) { runCatching { NativeRuntime.hasNeuralEngine(container.platform) }.getOrDefault(false) }
+    // The speech model's encoder can run on the NPU: the Neural Engine of Macs with an Apple chip,
+    // or the NPU of Intel Core Ultra processors (only offered when OpenVINO found it).
+    val npuEncoder by produceState<NpuEncoderKind?>(null) {
+        val platform = container.platform
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                when (container.models.npuEncoder) {
+                    NpuEncoderKind.CORE_ML -> NpuEncoderKind.CORE_ML.takeIf { platform.name == "macOS" && NativeRuntime.hasNeuralEngine(platform) }
+                    NpuEncoderKind.OPEN_VINO -> NpuEncoderKind.OPEN_VINO.takeIf { NativeRuntime.openVinoNpu(platform) }
+                }
+            }.getOrNull()
         }
     }
 
@@ -159,7 +168,8 @@ fun ModelsScreen(container: AppContainer, onLocalClick: () -> Unit) {
                         onCancel = { container.models.cancelDownload(spec) },
                         onSelect = { select(spec) },
                         onDelete = { toDelete = spec },
-                        encoderState = if (neuralEngine && spec.coreMlEncoder != null) {
+                        encoderKind = npuEncoder,
+                        encoderState = if (npuEncoder != null && container.models.encoderPart(spec) != null) {
                             states[container.models.encoderKey(spec)] ?: ModelState.NotInstalled
                         } else null,
                         onEncoderDownload = { container.models.downloadEncoder(spec) },
@@ -264,7 +274,8 @@ private fun ModelCard(
     onCancel: () -> Unit,
     onSelect: () -> Unit,
     onDelete: () -> Unit,
-    /** State of the optional Neural Engine download; null where there is none. */
+    /** Which NPU the optional encoder download is for, and its state; null where there is none. */
+    encoderKind: NpuEncoderKind? = null,
     encoderState: ModelState? = null,
     onEncoderDownload: () -> Unit = {},
     onEncoderCancel: () -> Unit = {},
@@ -371,18 +382,22 @@ private fun ModelCard(
                     IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, "Verwijderen") }
                 }
             }
-            if (installed && encoderState != null) {
-                spec.coreMlEncoder?.let { part ->
-                    NeuralEngineRow(encoderState, part.sizeBytes, freeBytes, onEncoderDownload, onEncoderCancel, onEncoderDelete)
+            if (installed && encoderState != null && encoderKind != null) {
+                spec.npuEncoder(encoderKind)?.let { part: ModelPart ->
+                    NpuEncoderRow(encoderKind, encoderState, part.sizeBytes, freeBytes, onEncoderDownload, onEncoderCancel, onEncoderDelete)
                 }
             }
         }
     }
 }
 
-/** The optional Core ML version of a speech model, for the Neural Engine of a Mac with an Apple chip. */
+/**
+ * The optional NPU version of a speech model's encoder: Core ML for the Neural Engine of a Mac with an
+ * Apple chip, ONNX for the NPU of Intel Core Ultra processors.
+ */
 @Composable
-private fun NeuralEngineRow(
+private fun NpuEncoderRow(
+    kind: NpuEncoderKind,
     state: ModelState,
     sizeBytes: Long,
     freeBytes: Long,
@@ -394,13 +409,18 @@ private fun NeuralEngineRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Memory, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.size(8.dp))
-            Text("Neural Engine", style = MaterialTheme.typography.labelLarge)
+            Text(if (kind == NpuEncoderKind.CORE_ML) "Neural Engine" else "NPU", style = MaterialTheme.typography.labelLarge)
         }
         when (state) {
             ModelState.NotInstalled, is ModelState.Failed -> {
                 Text(
-                    "Sneller transcriberen met de Neural Engine van je Mac. De eerste keer bereidt macOS " +
-                        "het model een paar minuten voor.",
+                    if (kind == NpuEncoderKind.CORE_ML) {
+                        "Sneller transcriberen met de Neural Engine van je Mac. De eerste keer bereidt macOS " +
+                            "het model een paar minuten voor."
+                    } else {
+                        "Sneller transcriberen met de NPU van je computer (Intel AI Boost). De eerste keer " +
+                            "bereidt Spraakie het model een paar minuten voor."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -428,7 +448,10 @@ private fun NeuralEngineRow(
             ModelState.Verifying -> Column {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
-                Text("Controleren en uitpakken…", style = MaterialTheme.typography.labelMedium)
+                Text(
+                    if (kind == NpuEncoderKind.CORE_ML) "Controleren en uitpakken…" else "Controleren…",
+                    style = MaterialTheme.typography.labelMedium,
+                )
             }
             is ModelState.Installed -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(

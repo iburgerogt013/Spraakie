@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.spraakie.engine.CoreMlEncoder
+import nl.spraakie.engine.OpenVinoEncoder
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -35,8 +36,15 @@ sealed interface ModelState {
 /**
  * Keeps track of model files in app-private storage. The only network traffic in the whole app
  * happens here, and only when the user explicitly taps "Download".
+ *
+ * @param npuEncoder which NPU version of the speech models this device can use (Core ML on a Mac,
+ *   OpenVINO on Windows and Linux); its downloads are managed by [downloadEncoder] and friends.
  */
-class ModelManager(dataDir: File, private val scope: CoroutineScope) {
+class ModelManager(
+    dataDir: File,
+    private val scope: CoroutineScope,
+    val npuEncoder: NpuEncoderKind = NpuEncoderKind.CORE_ML,
+) {
     private val root = File(dataDir, "models").apply { mkdirs() }
     private val importDirs = ModelKind.entries.associateWith { kind ->
         File(root, "imported/${kind.name.lowercase()}").apply { mkdirs() }
@@ -73,9 +81,8 @@ class ModelManager(dataDir: File, private val scope: CoroutineScope) {
             }
             val all = ModelCatalog.all + _imported.value
             all.associate { spec -> spec.id to state(spec.id, fileFor(spec).takeIf { allFilesPresent(spec) }) } +
-                all.filter { it.coreMlEncoder != null }.associate { spec ->
-                    val model = fileFor(spec)
-                    encoderKey(spec) to state(encoderKey(spec), CoreMlEncoder.dirFor(model).takeIf { CoreMlEncoder.isInstalled(model) })
+                all.filter { it.npuEncoder(npuEncoder) != null }.associate { spec ->
+                    encoderKey(spec) to state(encoderKey(spec), installedEncoder(spec))
                 }
         }
     }
@@ -129,26 +136,47 @@ class ModelManager(dataDir: File, private val scope: CoroutineScope) {
         }
     }
 
-    /** Key in [states] of a model's optional Core ML encoder (Neural Engine on a Mac). */
-    fun encoderKey(spec: ModelSpec): String = spec.id + "#coreml"
+    /** Key in [states] of a model's optional NPU encoder (Core ML on a Mac, OpenVINO elsewhere). */
+    fun encoderKey(spec: ModelSpec): String = spec.id + "#npu"
+
+    /** The NPU encoder of a speech model for this device, as downloaded. */
+    fun encoderPart(spec: ModelSpec): ModelPart? = spec.npuEncoder(npuEncoder)
+
+    private fun installedEncoder(spec: ModelSpec): File? {
+        val model = fileFor(spec)
+        return when (npuEncoder) {
+            NpuEncoderKind.CORE_ML -> CoreMlEncoder.dirFor(model).takeIf { CoreMlEncoder.isInstalled(model) }
+            NpuEncoderKind.OPEN_VINO -> OpenVinoEncoder.fileFor(model).takeIf { it.isFile }
+        }
+    }
 
     /**
-     * Downloads the Core ML encoder of a speech model, checks it and unpacks it next to the model,
-     * where whisper.cpp finds it.
+     * Downloads the NPU encoder of a speech model, checks it and puts it next to the model, where
+     * whisper.cpp finds it: Core ML encoders come zipped and are unpacked, OpenVINO's are one file.
      */
     fun downloadEncoder(spec: ModelSpec) {
-        val part = spec.coreMlEncoder ?: return
+        val part = encoderPart(spec) ?: return
         val key = encoderKey(spec)
         if (jobs[key]?.isActive == true) return
         jobs[key] = scope.launch {
             setState(key, ModelState.Downloading(0, part.sizeBytes))
-            val zip = partFile(part)
             try {
-                downloadFile(key, zip, part.url, part.sizeBytes, part.sha256, 0, part.sizeBytes)
-                setState(key, ModelState.Verifying)
-                val target = CoreMlEncoder.dirFor(fileFor(spec))
-                withContext(Dispatchers.IO) { unpackFolder(zip, target) }
-                zip.delete()
+                val target = when (npuEncoder) {
+                    NpuEncoderKind.CORE_ML -> {
+                        val zip = partFile(part)
+                        downloadFile(key, zip, part.url, part.sizeBytes, part.sha256, 0, part.sizeBytes)
+                        setState(key, ModelState.Verifying)
+                        val target = CoreMlEncoder.dirFor(fileFor(spec))
+                        withContext(Dispatchers.IO) { unpackFolder(zip, target) }
+                        zip.delete()
+                        target
+                    }
+                    NpuEncoderKind.OPEN_VINO -> {
+                        val target = OpenVinoEncoder.fileFor(fileFor(spec))
+                        downloadFile(key, target, part.url, part.sizeBytes, part.sha256, 0, part.sizeBytes)
+                        target
+                    }
+                }
                 setState(key, ModelState.Installed(target))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 setState(key, ModelState.NotInstalled)
@@ -166,8 +194,11 @@ class ModelManager(dataDir: File, private val scope: CoroutineScope) {
 
     fun deleteEncoder(spec: ModelSpec) {
         jobs.remove(encoderKey(spec))?.cancel()
-        CoreMlEncoder.delete(fileFor(spec))
+        val model = fileFor(spec)
+        CoreMlEncoder.delete(model)
+        OpenVinoEncoder.delete(model)
         spec.coreMlEncoder?.let { File(root, it.fileName + ".part").delete() }
+        File(OpenVinoEncoder.fileFor(model).path + ".part").delete()
         setState(encoderKey(spec), ModelState.NotInstalled)
     }
 
@@ -220,7 +251,7 @@ class ModelManager(dataDir: File, private val scope: CoroutineScope) {
             partFile(part).delete()
             File(root, part.fileName + ".part").delete()
         }
-        if (spec.coreMlEncoder != null) deleteEncoder(spec)
+        if (spec.coreMlEncoder != null || spec.openVinoEncoder != null) deleteEncoder(spec)
         refresh()
         setState(spec.id, ModelState.NotInstalled)
     }

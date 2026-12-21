@@ -2,7 +2,7 @@
 # and the checksums, builds the package with makepkg, installs and starts it, and attaches both the
 # package and this filled-in PKGBUILD to the GitHub release. The PKGBUILD also works on its own
 # (e.g. for the AUR): it downloads the portable Linux build from the release.
-# Maintainer: Spraakie <Igor.burger@gmail.com>
+# Maintainer: Spraakie <iburger@yonder.nl>
 pkgname=spraakie
 pkgver=0.0.0
 pkgrel=1

@@ -1,11 +1,13 @@
 // JNI bridge for whisper.cpp: on-device speech-to-text.
 
 #include "jni_common.h"
+#include "jni_devices.h"
 #include "whisper.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <vector>
 
 namespace {
@@ -14,6 +16,7 @@ struct WhisperHandle {
     whisper_context * ctx = nullptr;
     bool gpu = false;
     bool coreml = false;
+    bool openvino = false;
     std::atomic<bool> abort{false};
 };
 
@@ -125,31 +128,96 @@ bool should_abort(void * user_data) {
 
 } // namespace
 
-extern "C" JNIEXPORT jlong JNICALL
-Java_nl_spraakie_engine_WhisperNative_nativeLoad(JNIEnv * env, jobject /*thiz*/, jstring model_path, jboolean use_gpu) {
-    const std::string path = spraakie::to_utf8(env, model_path);
-    whisper_context_params cparams = whisper_context_default_params();
-    cparams.flash_attn = true;
-    const int gpu = use_gpu ? spraakie::whisper_gpu_index() : -1;
-    cparams.use_gpu = gpu >= 0;
-    cparams.gpu_device = std::max(gpu, 0);
-
-    spraakie::take_coreml_loaded();
+static whisper_context * init_context(const std::string & path, whisper_context_params & cparams) {
     whisper_context * ctx = whisper_init_from_file_with_params(path.c_str(), cparams);
     if (ctx == nullptr && cparams.use_gpu) {
         LOGW("whisper: could not load %s on the GPU, using the CPU", path.c_str());
         cparams.use_gpu = false;
         ctx = whisper_init_from_file_with_params(path.c_str(), cparams);
     }
+    return ctx;
+}
+
+#ifdef SPRAAKIE_OPENVINO
+// Sets up the OpenVINO encoder (Intel NPU) and encodes 30 seconds of silence, so the NPU compiles its
+// program now and an encoder the NPU cannot run is found at load time. False: not usable.
+static bool use_openvino_encoder(whisper_context * ctx, const std::string & encoder, const std::string & cache) {
+    // SPRAAKIE_OPENVINO_ENCODER_DEVICE (tests only): another OpenVINO device, e.g. CPU.
+    const char * test_device = std::getenv("SPRAAKIE_OPENVINO_ENCODER_DEVICE");
+    if (!spraakie::openvino_npu() && test_device == nullptr) return false;
+    const char * device = test_device != nullptr ? test_device : "NPU";
+    const int n_mels = whisper_model_n_mels(ctx);
+    spraakie::openvino_encoder_set_mels(n_mels);
+    if (whisper_ctx_init_openvino_encoder(ctx, encoder.c_str(), device, cache.empty() ? nullptr : cache.c_str()) != 0) {
+        return false;
+    }
+    spraakie::openvino_encoder_take_failed();
+    std::vector<float> silence((size_t) n_mels * 3000, 0.0f);
+    const bool ok = whisper_set_mel(ctx, silence.data(), 3000, n_mels) == 0 && whisper_encode(ctx, 0, 1) == 0 &&
+                    !spraakie::openvino_encoder_take_failed();
+    if (!ok) LOGW("whisper: the OpenVINO encoder %s does not run on %s", encoder.c_str(), device);
+    return ok;
+}
+#endif
+
+// openvino_encoder: the model's OpenVINO (ONNX) encoder for the Intel NPU, or null.
+extern "C" JNIEXPORT jlong JNICALL
+Java_nl_spraakie_engine_WhisperNative_nativeLoad(JNIEnv * env, jobject /*thiz*/, jstring model_path, jboolean use_gpu,
+                                                 jstring openvino_encoder, jstring openvino_cache) {
+    const std::string path = spraakie::to_utf8(env, model_path);
+    whisper_context_params cparams = whisper_context_default_params();
+    cparams.flash_attn = true;
+    const int gpu = use_gpu ? spraakie::whisper_gpu_index() : -1;
+    cparams.use_gpu = gpu >= 0;
+    cparams.gpu_device = std::max(gpu, 0);
+    if (cparams.use_gpu) spraakie::prepare_whisper_gpu(gpu);
+
+    spraakie::take_coreml_loaded();
+    whisper_context * ctx = init_context(path, cparams);
     if (ctx == nullptr) {
         LOGE("whisper: failed to load model %s", path.c_str());
         return 0;
     }
     auto * handle = new WhisperHandle();
+    handle->coreml = spraakie::take_coreml_loaded();
+#ifdef SPRAAKIE_OPENVINO
+    if (openvino_encoder != nullptr) {
+        const std::string encoder = spraakie::to_utf8(env, openvino_encoder);
+        const std::string cache = openvino_cache != nullptr ? spraakie::to_utf8(env, openvino_cache) : "";
+        handle->openvino = use_openvino_encoder(ctx, encoder, cache);
+        if (!handle->openvino) {
+            // The encoder stays attached to the context: start again without it.
+            whisper_free(ctx);
+            ctx = init_context(path, cparams);
+            if (ctx == nullptr) {
+                delete handle;
+                return 0;
+            }
+        }
+    }
+#else
+    (void) openvino_encoder;
+    (void) openvino_cache;
+#endif
     handle->ctx = ctx;
     handle->gpu = cparams.use_gpu;
-    handle->coreml = spraakie::take_coreml_loaded();
     return reinterpret_cast<jlong>(handle);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_nl_spraakie_engine_WhisperNative_nativeUsesOpenVino(JNIEnv * /*env*/, jobject /*thiz*/, jlong ptr) {
+    auto * handle = reinterpret_cast<WhisperHandle *>(ptr);
+    return handle != nullptr && handle->openvino;
+}
+
+// Whether the OpenVINO encoder failed since the last call (whisper.cpp then has no valid audio encoding).
+extern "C" JNIEXPORT jboolean JNICALL
+Java_nl_spraakie_engine_WhisperNative_nativeTakeOpenVinoFailed(JNIEnv * /*env*/, jobject /*thiz*/) {
+#ifdef SPRAAKIE_OPENVINO
+    return spraakie::openvino_encoder_take_failed() ? JNI_TRUE : JNI_FALSE;
+#else
+    return JNI_FALSE;
+#endif
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -242,7 +310,10 @@ Java_nl_spraakie_engine_WhisperNative_nativeTranscribe(
     params.abort_callback = should_abort;
     params.abort_callback_user_data = handle;
 
+    LOGI("whisper: transcribing %.1f s on the %s%s", samples.size() / 16000.0, handle->gpu ? "GPU" : "CPU",
+         handle->openvino ? " + NPU encoder" : handle->coreml ? " + Neural Engine" : "");
     const int rc = whisper_full(handle->ctx, params, samples.data(), (int) samples.size());
+    LOGI("whisper: done (%d)", rc);
     if (handle->abort.load()) {
         return cb.java_failed ? -4 : 1;
     }

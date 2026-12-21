@@ -83,7 +83,18 @@ private data class EngineInfo(
     val gpus: List<GpuDevice> = emptyList(),
     /** Whether this build can use the Neural Engine (Core ML on a Mac with an Apple chip). */
     val neuralEngine: Boolean = false,
-)
+    /** Whether this build can use the Hexagon NPU (Snapdragon phones). */
+    val hexagon: Boolean = false,
+    /** The NPU found for summaries (Hexagon or Intel), null when none or switched off. */
+    val npu: String? = null,
+    /** Whether this build can use the NPU of Intel Core Ultra processors (OpenVINO). */
+    val openVino: Boolean = false,
+    /** Why an NPU that was found could not be started, if so. */
+    val npuError: String? = null,
+) {
+    /** Whether this build can summarise on an NPU (Snapdragon phones, Intel Core Ultra). */
+    val summaryNpu: Boolean get() = hexagon || openVino
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,6 +114,10 @@ fun AboutScreen(container: AppContainer, onLocalClick: () -> Unit) {
                     container.diarizer.version(),
                     NativeRuntime.gpus(),
                     NativeRuntime.hasNeuralEngine(platform),
+                    NativeRuntime.hasHexagon(platform),
+                    if (NativeRuntime.npuBackendsLoaded) NativeRuntime.npu() else null,
+                    NativeRuntime.hasOpenVino(platform),
+                    NativeRuntime.npuError(),
                 )
             }.getOrElse { EngineInfo("?", "?", it.message ?: "") }
         }
@@ -154,12 +169,13 @@ fun AboutScreen(container: AppContainer, onLocalClick: () -> Unit) {
                     }
                     scope.launch { container.settings.setGpu(on) }
                 }
-                if (engine?.neuralEngine == true) {
+                if (engine?.neuralEngine == true || engine?.summaryNpu == true) {
                     HorizontalDivider()
                     val states by container.models.states.collectAsStateWithLifecycle()
                     val speech = container.models.spec(settings.speechModelId)
                     var npuBlocked by remember { mutableStateOf(container.npuGuard.isBlocked) }
                     NpuSetting(
+                        engine = engine!!,
                         on = settings.npu && !npuBlocked,
                         blocked = npuBlocked,
                         installed = speech != null && states[container.models.encoderKey(speech)] is ModelState.Installed,
@@ -188,14 +204,37 @@ fun AboutScreen(container: AppContainer, onLocalClick: () -> Unit) {
                 }
             }
 
-            TechnicalCard(engine, platform.deviceDescription)
+            var crashReport by remember { mutableStateOf(container.crashReport.text) }
+            crashReport?.let { report ->
+                CrashReportCard(
+                    report = report,
+                    onCopy = { platform.copyToClipboard("Crashrapport Spraakie", report) },
+                    onShare = {
+                        if (!platform.share("Crashrapport Spraakie", report)) {
+                            platform.copyToClipboard("Crashrapport Spraakie", report)
+                        }
+                    },
+                    onDismiss = {
+                        container.crashReport.dismiss()
+                        crashReport = null
+                    },
+                )
+            }
+
+            TechnicalCard(engine, platform.deviceDescription) {
+                scope.launch {
+                    val log = withContext(Dispatchers.IO) { container.crashReport.currentRun(platform) }
+                    if (!platform.share("Logboek Spraakie", log)) platform.copyToClipboard("Logboek Spraakie", log)
+                }
+            }
 
             SectionCard("Licenties en vermeldingen") {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     NoticeText(
                         "Software",
                         "whisper.cpp en llama.cpp (MIT), sherpa-onnx (Apache 2.0) met ONNX Runtime (MIT), " +
-                            "Jetpack Compose en AndroidX (Apache 2.0).",
+                            "Jetpack Compose en AndroidX (Apache 2.0)" +
+                            (if (engine?.openVino == true) ", OpenVINO en oneTBB (Apache 2.0, Intel)." else "."),
                     )
                     NoticeText("Gemma", ModelNotices.GEMMA)
                     NoticeText("Llama", ModelNotices.LLAMA)
@@ -401,17 +440,42 @@ private fun GpuSetting(on: Boolean, blocked: Boolean, gpus: List<GpuDevice>?, ne
     )
 }
 
+/**
+ * The NPU switch. On a Mac it is the Neural Engine for speech recognition (with a downloaded Core ML
+ * version of the speech model); on Snapdragon phones the NPU for summaries; on Intel Core Ultra
+ * processors the NPU for summaries and, with a downloaded NPU version of the speech model, for
+ * speech recognition.
+ */
 @Composable
-private fun NpuSetting(on: Boolean, blocked: Boolean, installed: Boolean, onChange: (Boolean) -> Unit) {
+private fun NpuSetting(engine: EngineInfo, on: Boolean, blocked: Boolean, installed: Boolean, onChange: (Boolean) -> Unit) {
+    val words = LocalDeviceWords.current
+    val apple = engine.neuralEngine
+    val name = if (apple) "de Neural Engine" else "de NPU"
     val text = when {
-        blocked -> "Uitgezet omdat Spraakie vastliep tijdens het gebruik van de Neural Engine. " +
+        blocked -> "Uitgezet omdat Spraakie vastliep tijdens het gebruik van $name. " +
             "Zet de schakelaar aan om het opnieuw te proberen."
-        !on -> "Uit: spraakherkenning gebruikt de GPU of de processor."
-        installed -> "Spraakherkenning gebruikt de Neural Engine van je Mac."
-        else -> "Download bij Modellen de Neural Engine-versie van je spraakmodel om die te gebruiken."
+        apple && !on -> "Uit: spraakherkenning gebruikt de GPU of de processor."
+        apple && installed -> "Spraakherkenning gebruikt de Neural Engine van je Mac."
+        apple -> "Download bij Modellen de Neural Engine-versie van je spraakmodel om die te gebruiken."
+        !on -> "Uit: samenvatten gebruikt de GPU of de processor."
+        !NativeRuntime.npuBackendsLoaded -> "Herstart Spraakie om de NPU te gebruiken."
+        engine.npu == null && engine.npuError != null -> "De NPU van ${words.thisOne} kon niet worden gestart " +
+            "(${engine.npuError}). Spraakie gebruikt de GPU of de processor."
+        engine.npu == null && engine.openVino -> "Geen geschikte NPU gevonden in ${words.thisOne} (Intel Core Ultra " +
+            "met het NPU-stuurprogramma nodig); Spraakie gebruikt de GPU of de processor."
+        engine.npu == null -> "Geen geschikte NPU gevonden in ${words.thisOne} (Snapdragon 8 Gen 2 of nieuwer nodig); " +
+            "Spraakie gebruikt de GPU of de processor."
+        engine.openVino && installed -> "Sneller transcriberen en samenvatten met de NPU van ${words.thisOne} " +
+            "(${engine.npu}). De eerste keer per model duurt het laden langer. Lukt het niet, dan gebruikt Spraakie " +
+            "de GPU of de processor."
+        engine.openVino -> "Sneller samenvatten met de NPU van ${words.thisOne} (${engine.npu}). Download bij Modellen " +
+            "de NPU-versie van je spraakmodel om ook sneller te transcriberen. De eerste keer per model duurt het laden " +
+            "langer. Lukt het niet, dan gebruikt Spraakie de GPU of de processor."
+        else -> "Sneller samenvatten met de NPU van ${words.thisOne} (${engine.npu}). Lukt dat niet, dan gebruikt " +
+            "Spraakie de GPU of de processor."
     }
     ListItem(
-        headlineContent = { Text("Versnelling met de Neural Engine") },
+        headlineContent = { Text(if (apple) "Versnelling met de Neural Engine" else "Versnelling met de NPU") },
         supportingContent = { Text(text) },
         trailingContent = { Switch(checked = on, onCheckedChange = onChange) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -419,7 +483,30 @@ private fun NpuSetting(on: Boolean, blocked: Boolean, installed: Boolean, onChan
 }
 
 @Composable
-private fun TechnicalCard(engine: EngineInfo?, device: String) {
+private fun CrashReportCard(report: String, onCopy: () -> Unit, onShare: () -> Unit, onDismiss: () -> Unit) {
+    var show by remember { mutableStateOf(false) }
+    SectionCard("Vorige keer gestopt") {
+        Column(Modifier.padding(16.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Spraakie stopte de vorige keer onverwacht, of terwijl de GPU of NPU bezig was. Wil je helpen " +
+                    "dit op te lossen? Deel dit rapport met de ontwikkelaar. Er staat niets in van je opnames, " +
+                    "teksten of notities.",
+            )
+            if (show) {
+                Text(report, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { show = !show }) { Text(if (show) "Verbergen" else "Tonen") }
+                TextButton(onClick = onCopy) { Text("Kopiëren") }
+                TextButton(onClick = onShare) { Text("Delen") }
+                TextButton(onClick = onDismiss) { Text("Wissen") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TechnicalCard(engine: EngineInfo?, device: String, onShareLog: () -> Unit) {
     var showCpu by remember { mutableStateOf(false) }
     SectionCard("Techniek") {
         Column(Modifier.animateContentSize()) {
@@ -448,6 +535,10 @@ private fun TechnicalCard(engine: EngineInfo?, device: String) {
                 when {
                     engine == null -> "…"
                     engine.neuralEngine -> "Apple Neural Engine (Core ML)"
+                    engine.npu != null -> engine.npu
+                    engine.npuError != null -> "kon niet worden gestart: ${engine.npuError}"
+                    engine.summaryNpu && NativeRuntime.npuBackendsLoaded -> "geen geschikte gevonden"
+                    engine.summaryNpu -> "uitgezet"
                     else -> "geen ondersteuning in deze versie"
                 },
             )
@@ -464,6 +555,17 @@ private fun TechnicalCard(engine: EngineInfo?, device: String) {
             )
             TextButton(onClick = { showCpu = !showCpu }, modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)) {
                 Text(if (showCpu) "Verbergen" else "Tonen")
+            }
+            HorizontalDivider()
+            ListItem(
+                headlineContent = { Text("Logboek") },
+                supportingContent = {
+                    Text("Werkt iets niet? Deel het logboek met de ontwikkelaar. Er staat niets in van je opnames, teksten of notities.")
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+            TextButton(onClick = onShareLog, modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)) {
+                Text("Logboek delen")
             }
         }
     }

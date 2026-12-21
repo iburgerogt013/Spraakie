@@ -44,7 +44,7 @@ Het pakket hoef je niet zelf te ondertekenen: dat doet de Store.
 - Categorie: *Productiviteit*.
 - Privacybeleid: `https://iburgerogt013.github.io/Spraakie/privacy/`
 - Website: `https://iburgerogt013.github.io/Spraakie/`
-- Contact/ondersteuning: `Igor.burger@gmail.com`
+- Contact/ondersteuning: `iburger@yonder.nl`
 - Systeemvereisten: minimaal 8 GB werkgeheugen aanbevolen; microfoon voor opnemen.
 
 **Leeftijdsclassificatie (IARC-vragenlijst):** zelfde antwoorden als voor Google Play: geen geweld, seks,

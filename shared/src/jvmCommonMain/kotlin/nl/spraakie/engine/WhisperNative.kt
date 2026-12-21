@@ -7,7 +7,10 @@ internal object WhisperNative {
         fun onSegment(text: ByteArray, startMs: Long, endMs: Long)
     }
 
-    external fun nativeLoad(modelPath: String, useGpu: Boolean): Long
+    /** [openVinoEncoder]: the model's ONNX encoder for the Intel NPU, or null; [openVinoCache]: its compile cache. */
+    external fun nativeLoad(modelPath: String, useGpu: Boolean, openVinoEncoder: String?, openVinoCache: String?): Long
+    external fun nativeUsesOpenVino(handle: Long): Boolean
+    external fun nativeTakeOpenVinoFailed(): Boolean
     external fun nativeUsesGpu(handle: Long): Boolean
     external fun nativeUsesCoreMl(handle: Long): Boolean
     external fun nativeFree(handle: Long)
