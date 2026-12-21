@@ -1,6 +1,6 @@
 # Wijzigingen
 
-## 2.3.0 – 10 december 2026
+## 2.3.0 – december 2026
 
 ### Nieuw: de NPU voor samenvatten (Snapdragon, Intel) en transcriberen (Intel)
 - **Android-telefoons met Snapdragon 8 Gen 2 of nieuwer**: samenvatten kan nu op de Hexagon-NPU.
@@ -17,6 +17,16 @@
   Spraakie hem meteen op de GPU of de processor. Kan de NPU een spraakmodel niet draaien, dan merkt Spraakie
   dat al bij het laden en transcribeert zonder NPU. Loopt Spraakie vast tijdens het gebruik van de NPU, dan gaat
   die bij de volgende start vanzelf uit. Ook op de NPU gaat er niets naar internet.
+
+### Verbeterd
+- **Transcriberen op de GPU van Snapdragon-telefoons en -laptops (Adreno)** crashte bij het laden van het
+  spraakmodel. Opgelost.
+- De beveiliging tegen vastlopen onthoudt nu per model of de GPU of NPU werkt, en houdt op Android geen rekening
+  meer met een app die je zelf hebt weggeveegd of die Android heeft afgesloten.
+- **Crashrapport**: stopte Spraakie onverwacht, dan staat er bij **Over** een rapport dat je kunt delen met de
+  ontwikkelaar. Ook nieuw: **Over → Techniek → Logboek delen**, voor problemen zonder crash. In beide staat niets
+  van je opnames, teksten of notities.
+- Start de NPU niet, dan zegt Spraakie nu waarom, in plaats van dat er geen geschikte NPU is.
 
 ## 2.2.0 – 10 december 2026
 
