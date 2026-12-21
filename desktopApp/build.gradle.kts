@@ -254,7 +254,7 @@ compose.desktop {
             }
             linux {
                 packageName = "spraakie"
-                debMaintainer = "Igor.burger@gmail.com"
+                debMaintainer = "iburger@yonder.nl"
                 appCategory = "Office"
                 menuGroup = "Office"
                 iconFile.set(project.file("icons/spraakie.png"))
